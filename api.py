@@ -1,0 +1,143 @@
+import asyncio
+import threading
+from typing import Any, Dict, List, Optional
+
+import chess
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+
+import algorithms.search as engine_search
+import algorithms.tablebase as tablebase
+
+app = FastAPI(title="Chess Engine API")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# algorithms.transposition uses a global _table dict, so serialize searches
+_search_lock = threading.Lock()
+
+
+class EngineMoveRequest(BaseModel):
+    fen: Optional[str] = None
+    moves: List[str] = Field(default_factory=list)
+    depth: int = Field(default=4, ge=1, le=6)
+
+
+class EngineStats(BaseModel):
+    eval_cp: int
+    depth: int
+    time_ms: int
+    nodes: int
+    qnodes: int
+    cutoffs: int
+    tt_hits: int
+    tt_probes: int
+    max_ply: int
+    max_qply: int
+
+
+class EngineMoveResponse(BaseModel):
+    uci: Optional[str]
+    san: Optional[str]
+    fen: str
+    turn: str
+    is_check: bool
+    is_game_over: bool
+    result: str
+    info: Optional[EngineStats] = None
+
+
+def _run_search(board: chess.Board, depth: int) -> Dict[str, Any]:
+    """Run engine search safely under lock and return JSON-serializable response."""
+    engine_is_black = board.turn == chess.BLACK
+    with _search_lock:
+        move, info = engine_search.search_with_info(
+            board, depth, engine_is_black=engine_is_black
+        )
+
+    if move is None:
+        return {
+            "uci": None,
+            "san": None,
+            "fen": board.fen(),
+            "turn": "white" if board.turn == chess.WHITE else "black",
+            "is_check": board.is_check(),
+            "is_game_over": board.is_game_over(),
+            "result": board.result() if board.is_game_over() else "*",
+            "info": None,
+        }
+
+    san = board.san(move)
+    uci = move.uci()
+    board.push(move)
+
+    return {
+        "uci": uci,
+        "san": san,
+        "fen": board.fen(),
+        "turn": "white" if board.turn == chess.WHITE else "black",
+        "is_check": board.is_check(),
+        "is_game_over": board.is_game_over(),
+        "result": board.result() if board.is_game_over() else "*",
+        "info": {
+            "eval_cp": int(info["eval_cp"]),
+            "depth": int(info["depth"]),
+            "time_ms": int(info["time_ms"]),
+            "nodes": int(info["nodes"]),
+            "qnodes": int(info["qnodes"]),
+            "cutoffs": int(info["cutoffs"]),
+            "tt_hits": int(info["tt_hits"]),
+            "tt_probes": int(info["tt_probes"]),
+            "max_ply": int(info["max_ply"]),
+            "max_qply": int(info["max_qply"]),
+        },
+    }
+
+
+@app.get("/health")
+def health() -> Dict[str, Any]:
+    return {
+        "status": "ok",
+        "tablebase_loaded": tablebase.is_tablebase_loaded(),
+    }
+
+
+@app.post("/api/engine-move", response_model=EngineMoveResponse)
+async def engine_move(req: EngineMoveRequest) -> EngineMoveResponse:
+    try:
+        board = chess.Board(req.fen) if req.fen else chess.Board()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid FEN: {exc}")
+
+    for uci_str in req.moves:
+        try:
+            move = chess.Move.from_uci(uci_str)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400, detail=f"Invalid UCI move '{uci_str}': {exc}"
+            )
+        if move not in board.legal_moves:
+            raise HTTPException(status_code=400, detail=f"Illegal move '{uci_str}'")
+        board.push(move)
+
+    if board.is_game_over():
+        return EngineMoveResponse(
+            uci=None,
+            san=None,
+            fen=board.fen(),
+            turn="white" if board.turn == chess.WHITE else "black",
+            is_check=board.is_check(),
+            is_game_over=True,
+            result=board.result(),
+            info=None,
+        )
+
+    result = await asyncio.to_thread(_run_search, board, req.depth)
+    return EngineMoveResponse(**result)

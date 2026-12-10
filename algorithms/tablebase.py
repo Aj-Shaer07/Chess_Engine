@@ -3,7 +3,7 @@ import chess.syzygy
 from typing import Optional
 
 # Possible locations (adjust if you downloaded elsewhere)
-TB_PATHS = ["data/syzygy", "data/syzygy/regular", "data/syzygy/3-4"]
+TB_PATHS = ["data/syzygy/3-4-5", "data/syzygy", "data/syzygy/regular", "data/syzygy/3-4"]
 
 _tablebase = None
 for p in TB_PATHS:
