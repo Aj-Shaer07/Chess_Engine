@@ -7,6 +7,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+import algorithms.openingbook as openingbook
 import algorithms.search as engine_search
 import algorithms.tablebase as tablebase
 
@@ -106,6 +107,7 @@ def health() -> Dict[str, Any]:
     return {
         "status": "ok",
         "tablebase_loaded": tablebase.is_tablebase_loaded(),
+        "opening_book_loaded": openingbook.is_book_loaded(),
     }
 
 

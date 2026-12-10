@@ -334,9 +334,26 @@ def iterative_deepening(board, max_depth, engine_is_black=True):
 # UI HELPER (FOR GUI / TERMINAL)
 # -------------------------------------------------
 def search_with_info(board, max_depth, engine_is_black=True):
-    # ── Opening book: forced replies ──
-    # Play ...e5 against 1.e4 and ...d5 against 1.d4
-    if board.fullmove_number == 1 and board.turn == chess.BLACK:
+    # ── Opening book: Polyglot lookup ──
+    book_loaded = False
+    try:
+        from algorithms.openingbook import book_move, is_book_loaded
+        book_loaded = is_book_loaded()
+        if book_loaded:
+            ob_move = book_move(board, weighted_random=True)
+            if ob_move is not None:
+                info = {
+                    "move": ob_move, "eval_cp": 0, "depth": 0,
+                    "time_ms": 0, "nodes": 0, "qnodes": 0,
+                    "cutoffs": 0, "tt_hits": 0, "tt_probes": 0,
+                    "max_ply": 0, "max_qply": 0,
+                }
+                return ob_move, info
+    except Exception:
+        book_loaded = False
+
+    # ── Fallback opening replies when no Polyglot book is loaded ──
+    if not book_loaded and board.fullmove_number == 1 and board.turn == chess.BLACK:
         last_move = board.peek() if board.move_stack else None
         if last_move:
             forced = None
