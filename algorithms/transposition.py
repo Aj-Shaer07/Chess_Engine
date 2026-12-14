@@ -1,3 +1,5 @@
+from algorithms.evaluation import MATE_SCORE
+
 EXACT, LOWER, UPPER = range(3)
 
 # ─────────────────────────────────────────────────────────
@@ -9,6 +11,11 @@ _table = {}
 
 
 def _key(board):
+    # Endgame evaluation and draw eligibility depend on the halfmove clock.
+    return _position(board), max(0, board.halfmove_clock - 50)
+
+
+def _position(board):
     """Get a hashable key for the current board position."""
     if hasattr(board, "transposition_key"):
         return board.transposition_key()
@@ -18,7 +25,7 @@ def _key(board):
     return (board.board_fen(), board.turn)
 
 
-def lookup(board, depth, alpha, beta, stats=None):
+def lookup(board, depth, alpha, beta, stats=None, ply=0):
     """Probe the TT. Returns (score, move) or None."""
     if stats is not None:
         stats.tt_probes += 1
@@ -32,6 +39,8 @@ def lookup(board, depth, alpha, beta, stats=None):
     if entry_depth < depth:
         return None
 
+    # Mate distances are stored relative to the node, not the old root.
+    score = _adjust_mate(score, -ply)
     if flag == EXACT:
         if stats is not None:
             stats.tt_hits += 1
@@ -56,7 +65,13 @@ def probe_move(board):
     return entry[3] if entry else None
 
 
-def store(board, depth, score, move, alpha, beta):
+def _adjust_mate(score, offset):
+    if abs(score) >= MATE_SCORE - 1000:
+        return score + (offset if score > 0 else -offset)
+    return score
+
+
+def store(board, depth, score, move, alpha, beta, ply=0):
     """Store a position in the TT with depth-preferred replacement."""
     key = _key(board)
 
@@ -71,7 +86,7 @@ def store(board, depth, score, move, alpha, beta):
     if existing and existing[0] > depth:
         return  # keep the deeper entry
 
-    _table[key] = (depth, score, flag, move)
+    _table[key] = (depth, _adjust_mate(score, ply), flag, move)
 
     # Evict oldest entries if we exceed the size limit
     if len(_table) > MAX_SIZE:

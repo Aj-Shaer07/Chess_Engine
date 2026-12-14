@@ -254,3 +254,23 @@ flutter build windows
 
 - If Flutter reports missing Android licenses, run `flutter doctor --android-licenses`.
 - If the web branch uses a backend and frontend split, start both services before opening the app.
+
+## Engine comparison
+
+Run the tests and a fresh match from the repository root with Python, python-chess and Git installed.
+
+```bash
+python -m unittest
+python match.py --ms 500 --workers 4 --output rematch.pgn
+```
+
+The output filename must be unused. The runner loads the original engine from Git commit `f44ab09115b9ee00f5ab7b9a2d1f6f8fc3f6247e` into a temporary package. Both engines use iterative deepening directly, bypassing the opening book and root tablebase. Each plays both colors from 12 fixed openings. The transposition tables are cleared between games.
+
+The runner checks wall time at search nodes and uses the last completed iteration. If none yields a move, it uses a legal cached move or the first legal move. Games are drawn on threefold repetition, 100 reversible half-moves or 200 plies after the opening. Timing and machine load can change results.
+
+| Budget per move | New wins | Draws | Original wins | Mean completed depth, new / original | Fallbacks, new / original |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [150 ms](match-150.pgn), 10 workers | 24 | 0 | 0 | 2.46 / 1.73 | 2 / 59 |
+| [500 ms](match-500.pgn), 12 workers | 23 | 1 | 0 | 3.85 / 3.10 | 0 / 6 |
+
+All wins ended in checkmate. The draw was by repetition. These games measure the combined search and evaluation changes at short time controls. They do not establish an Elo rating or isolate the effect of evaluation alone.

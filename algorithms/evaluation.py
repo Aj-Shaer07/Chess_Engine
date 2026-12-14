@@ -1,3 +1,5 @@
+from functools import lru_cache
+
 import chess
 
 MATE_SCORE = 100000
@@ -187,313 +189,121 @@ EG_PST = {
     chess.QUEEN: EG_QUEEN_TABLE, chess.KING: EG_KING_TABLE,
 }
 
-# Mirror square for Black: flip rank (a1↔a8)
-def _mirror(sq):
-    return sq ^ 56
+
+# Pawn structure changes much less frequently than the other pieces.
+_ADJ = [chess.shift_left(f) | chess.shift_right(f) for f in chess.BB_FILES]
+_FRONT = [
+    [((1 << (sq & 56)) - 1) if not color
+     else (chess.BB_ALL << ((sq & 56) + 8)) & chess.BB_ALL
+     for sq in chess.SQUARES]
+    for color in (False, True)
+]
+_PASS_MG = (0, 0, 3, 9, 18, 34, 55, 0)
+_PASS_EG = (0, 4, 8, 17, 36, 65, 105, 0)
 
 
-# ─────────────────────────────────────────────────────────
-# PAWN STRUCTURE BONUSES / PENALTIES
-# ─────────────────────────────────────────────────────────
-DOUBLED_PAWN_PENALTY = -15
-ISOLATED_PAWN_PENALTY = -20
-PASSED_PAWN_BONUS_MG = [0, 5, 10, 20, 40, 65, 100, 0]   # by rank (0-7)
-PASSED_PAWN_BONUS_EG = [0, 15, 30, 50, 90, 150, 250, 0]  # much bigger in EG
+@lru_cache(maxsize=32768)
+def _pawn_score(color, pawns, enemy):
+    mg = eg = attacks = passed = 0
+    for sq in chess.scan_forward(pawns):
+        attacks |= chess.BB_PAWN_ATTACKS[color][sq]
+        rel = sq if color else sq ^ 56
+        mg += MG_PAWN_TABLE[rel] + MG_VALUE[chess.PAWN]
+        eg += EG_PAWN_TABLE[rel] + EG_VALUE[chess.PAWN]
+        file = chess.BB_FILES[sq & 7]
+        adjacent = _ADJ[sq & 7]
+        front = _FRONT[color][sq]
+        if not pawns & adjacent:
+            mg -= 11
+            eg -= 15
+        if pawns & file & front:
+            mg -= 12
+            eg -= 21
+        elif not enemy & (file | adjacent) & front:
+            passed |= chess.BB_SQUARES[sq]
+            mg += _PASS_MG[rel >> 3]
+            eg += _PASS_EG[rel >> 3]
+    support = chess.popcount(attacks & pawns)
+    return mg + 6 * support, eg + 8 * support, attacks, passed
 
-BISHOP_PAIR_BONUS = 30
 
-ROOK_OPEN_FILE_BONUS = 25
-ROOK_SEMI_OPEN_FILE_BONUS = 12
-
-ROOK_BEHIND_PASSER_BONUS = 40   # EG bonus for rook behind own passed pawn
-CONNECTED_PASSER_BONUS = 30     # EG bonus for two passed pawns on adjacent files
-
-# King pawn-shield bonus (for pawns directly in front of castled king)
-KING_SHIELD_BONUS = 10
-
-# Hanging piece penalty
-HANGING_PENALTY_RATIO = 0.5
+# Mobility weights and king attack units by piece type.
+_MOBILITY = ((0, 0, 0), (0, 0, 0), (4, 4, 2), (4, 5, 2),
+             (2, 4, 3), (1, 2, 5))
 
 
-# ─────────────────────────────────────────────────────────
-# MAIN EVALUATION
-# ─────────────────────────────────────────────────────────
-def evaluate(board, ply=0):
-    """Evaluate the position. Positive = White advantage."""
-    if board.is_checkmate():
-        # Side to move is checkmated
-        if board.turn == chess.WHITE:
-            return -MATE_SCORE + ply
-        else:
-            return MATE_SCORE - ply
+def static_score(board):
+    """White-relative positional score. Search handles terminal nodes separately."""
+    white = board.occupied_co[chess.WHITE] & board.pawns
+    black = board.occupied_co[chess.BLACK] & board.pawns
+    structure = (_pawn_score(False, black, white), _pawn_score(True, white, black))
+    kings = (board.king(False), board.king(True))
+    phase = min(TOTAL_PHASE, chess.popcount(board.knights | board.bishops)
+                + 2 * chess.popcount(board.rooks) + 4 * chess.popcount(board.queens))
+    total = 0
+    for color, sign in ((True, 1), (False, -1)):
+        own = board.occupied_co[color]
+        pawns = own & board.pawns
+        king = kings[color]
+        target = kings[not color]
+        zone = chess.BB_KING_ATTACKS[target] | chess.BB_SQUARES[target]
+        mg, eg, attacks, passed = structure[color]
+        safe = ~(own | structure[not color][2])
+        flip = 0 if color else 56
+        mg += MG_KING_TABLE[king ^ flip]
+        eg += EG_KING_TABLE[king ^ flip]
+        mg += 11 * chess.popcount(chess.BB_KING_ATTACKS[king] & pawns & _FRONT[color][king])
+        if chess.popcount(own & board.bishops) >= 2:
+            mg += 29
+            eg += 47
+        for sq in chess.scan_forward(passed):
+            block = sq + (8 if color else -8)
+            eg += (sq ^ flip) // 8 * 3 * (
+                chess.square_distance(target, block) - chess.square_distance(king, block))
+            if board.occupied & chess.BB_SQUARES[block]:
+                eg -= 14
+            if own & board.rooks & chess.BB_FILES[sq & 7] & _FRONT[not color][sq]:
+                eg += 23
 
-    if board.is_stalemate() or board.is_insufficient_material():
-        return 0
+        pressure = chess.popcount(attacks & zone)
+        for pt, mask in ((chess.KNIGHT, board.knights), (chess.BISHOP, board.bishops),
+                         (chess.ROOK, board.rooks), (chess.QUEEN, board.queens)):
+            mw, ew, units = _MOBILITY[pt]
+            for sq in chess.scan_forward(own & mask):
+                moves = board.attacks_mask(sq)
+                mobility = chess.popcount(moves & safe)
+                pressure += units * chess.popcount(moves & zone)
+                mg += MG_VALUE[pt] + MG_PST[pt][sq ^ flip] + mw * mobility
+                eg += EG_VALUE[pt] + EG_PST[pt][sq ^ flip] + ew * mobility
+                if pt == chess.ROOK:
+                    file = chess.BB_FILES[sq & 7]
+                    if not pawns & file:
+                        mg += 11 if file & board.pawns else 22
+                if chess.BB_SQUARES[sq] & structure[not color][2]:
+                    mg -= 27
+                    eg -= 19
+        mg += min(150, pressure * pressure // 3)
 
-    mg_score = 0
-    eg_score = 0
-    phase = 0
+        # Only chase a bare king. In middlegames an exposed king is a liability.
+        if board.occupied_co[not color] == chess.BB_SQUARES[target]:
+            eg += 32 * _king_edge_distance(target) + 18 * (7 - chess.square_distance(king, target))
+            if own & board.bishops and own & board.knights and chess.popcount(own) == 3:
+                eg += _kbn_corner_bonus(board, target, color)
+        total += sign * (mg * phase + eg * (TOTAL_PHASE - phase))
 
-    # ── Material + PST ──
-    for piece_type in chess.PIECE_TYPES:
-        mg_table = MG_PST[piece_type]
-        eg_table = EG_PST[piece_type]
-        mg_val = MG_VALUE[piece_type]
-        eg_val = EG_VALUE[piece_type]
-
-        for sq in board.pieces(piece_type, chess.WHITE):
-            mg_score += mg_val + mg_table[sq]
-            eg_score += eg_val + eg_table[sq]
-            phase += PHASE_WEIGHT[piece_type]
-
-        for sq in board.pieces(piece_type, chess.BLACK):
-            mg_score -= mg_val + mg_table[_mirror(sq)]
-            eg_score -= eg_val + eg_table[_mirror(sq)]
-            phase += PHASE_WEIGHT[piece_type]
-
-    # ── Pawn Structure ──
-    for color in (chess.WHITE, chess.BLACK):
-        sign = 1 if color == chess.WHITE else -1
-        pawns = board.pieces(chess.PAWN, color)
-        pawn_files = set()
-
-        for sq in pawns:
-            f = chess.square_file(sq)
-            r = chess.square_rank(sq)
-
-            # Doubled pawns: penalize if another pawn of same color is on same file
-            same_file_pawns = [s for s in pawns if chess.square_file(s) == f and s != sq]
-            if same_file_pawns:
-                eg_score += sign * DOUBLED_PAWN_PENALTY
-
-            # Isolated pawns: no friendly pawns on adjacent files
-            adj_files = []
-            if f > 0:
-                adj_files.append(f - 1)
-            if f < 7:
-                adj_files.append(f + 1)
-            has_neighbor = any(chess.square_file(s) in adj_files for s in pawns if s != sq)
-            if not has_neighbor:
-                mg_score += sign * ISOLATED_PAWN_PENALTY
-                eg_score += sign * ISOLATED_PAWN_PENALTY
-
-            # Passed pawns: no enemy pawns on same or adjacent files ahead
-            enemy_pawns = board.pieces(chess.PAWN, not color)
-            is_passed = True
-            check_files = [f] + adj_files
-            for ep_sq in enemy_pawns:
-                ep_f = chess.square_file(ep_sq)
-                ep_r = chess.square_rank(ep_sq)
-                if ep_f in check_files:
-                    if color == chess.WHITE and ep_r > r:
-                        is_passed = False
-                        break
-                    elif color == chess.BLACK and ep_r < r:
-                        is_passed = False
-                        break
-            if is_passed:
-                # Rank from the pawn's side perspective
-                effective_rank = r if color == chess.WHITE else (7 - r)
-                mg_score += sign * PASSED_PAWN_BONUS_MG[effective_rank]
-                eg_score += sign * PASSED_PAWN_BONUS_EG[effective_rank]
-
-                # Rook behind passed pawn bonus
-                rook_behind = False
-                for rsq in board.pieces(chess.ROOK, color):
-                    if chess.square_file(rsq) == f:
-                        rr = chess.square_rank(rsq)
-                        if (color == chess.WHITE and rr < r) or \
-                           (color == chess.BLACK and rr > r):
-                            rook_behind = True
-                            break
-                if rook_behind:
-                    eg_score += sign * ROOK_BEHIND_PASSER_BONUS
-
-                # Connected passed pawns: check if there's another passed pawn
-                # on an adjacent file (only count once per pair)
-                for adj_f in adj_files:
-                    for other_sq in pawns:
-                        if other_sq != sq and chess.square_file(other_sq) == adj_f:
-                            # Check if other pawn is also passed
-                            other_r = chess.square_rank(other_sq)
-                            other_passed = True
-                            other_check = [adj_f]
-                            if adj_f > 0:
-                                other_check.append(adj_f - 1)
-                            if adj_f < 7:
-                                other_check.append(adj_f + 1)
-                            for ep2 in enemy_pawns:
-                                ep2_f = chess.square_file(ep2)
-                                ep2_r = chess.square_rank(ep2)
-                                if ep2_f in other_check:
-                                    if color == chess.WHITE and ep2_r > other_r:
-                                        other_passed = False
-                                        break
-                                    elif color == chess.BLACK and ep2_r < other_r:
-                                        other_passed = False
-                                        break
-                            if other_passed and other_sq > sq:  # avoid double-counting
-                                eg_score += sign * CONNECTED_PASSER_BONUS
-
-                # King proximity to passed pawn (endgame)
-                # Reward own king being close, penalize opponent king being far
-                if effective_rank >= 3:  # only for advanced passers
-                    own_king = board.king(color)
-                    opp_king = board.king(not color)
-                    own_dist = _chebyshev_distance(own_king, sq)
-                    opp_dist = _chebyshev_distance(opp_king, sq)
-                    # Bonus: opponent far from passer, our king close
-                    eg_score += sign * (opp_dist * 5 - own_dist * 3)
-
-            pawn_files.add(f)
-
-    # ── Bishop Pair ──
-    if len(board.pieces(chess.BISHOP, chess.WHITE)) >= 2:
-        mg_score += BISHOP_PAIR_BONUS
-        eg_score += BISHOP_PAIR_BONUS
-    if len(board.pieces(chess.BISHOP, chess.BLACK)) >= 2:
-        mg_score -= BISHOP_PAIR_BONUS
-        eg_score -= BISHOP_PAIR_BONUS
-
-    # ── Rook on Open/Semi-Open Files ──
-    for color in (chess.WHITE, chess.BLACK):
-        sign = 1 if color == chess.WHITE else -1
-        for sq in board.pieces(chess.ROOK, color):
-            f = chess.square_file(sq)
-            own_pawns_on_file = any(
-                chess.square_file(s) == f for s in board.pieces(chess.PAWN, color)
-            )
-            enemy_pawns_on_file = any(
-                chess.square_file(s) == f for s in board.pieces(chess.PAWN, not color)
-            )
-            if not own_pawns_on_file and not enemy_pawns_on_file:
-                mg_score += sign * ROOK_OPEN_FILE_BONUS
-                eg_score += sign * ROOK_OPEN_FILE_BONUS
-            elif not own_pawns_on_file:
-                mg_score += sign * ROOK_SEMI_OPEN_FILE_BONUS
-                eg_score += sign * ROOK_SEMI_OPEN_FILE_BONUS
-
-    # ── King Pawn Shield ──
-    if phase > 6:  # only in middlegame-ish positions
-        for color in (chess.WHITE, chess.BLACK):
-            sign = 1 if color == chess.WHITE else -1
-            king_sq = board.king(color)
-            king_file = chess.square_file(king_sq)
-            king_rank = chess.square_rank(king_sq)
-
-            # Check for pawns in front of king (shield squares)
-            shield_files = [
-                max(0, king_file - 1), king_file, min(7, king_file + 1)
-            ]
-            if color == chess.WHITE:
-                shield_ranks = [king_rank + 1, king_rank + 2]
-            else:
-                shield_ranks = [king_rank - 1, king_rank - 2]
-
-            for sf in shield_files:
-                for sr in shield_ranks:
-                    if 0 <= sr <= 7:
-                        shield_sq = chess.square(sf, sr)
-                        piece = board.piece_at(shield_sq)
-                        if piece and piece.piece_type == chess.PAWN and piece.color == color:
-                            mg_score += sign * KING_SHIELD_BONUS
-
-    # ── Hanging Pieces ──
-    # Penalize pieces that are attacked but not defended
-    for color in (chess.WHITE, chess.BLACK):
-        sign = 1 if color == chess.WHITE else -1
-        enemy = not color
-        for piece_type in (chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN):
-            val = PIECE_VALUES[piece_type]
-            for sq in board.pieces(piece_type, color):
-                if board.is_attacked_by(enemy, sq) and not board.is_attacked_by(color, sq):
-                    penalty = int(val * HANGING_PENALTY_RATIO)
-                    mg_score -= sign * penalty
-                    eg_score -= sign * penalty
-
-    # ── Game-Phase Tapering ──
-    # phase is how many minor/major pieces are left (0=endgame, 24=opening)
-    phase = min(phase, TOTAL_PHASE)
-    mg_weight = phase
-    eg_weight = TOTAL_PHASE - phase
-    score = (mg_score * mg_weight + eg_score * eg_weight) // TOTAL_PHASE
-
-    # ── Endgame-Specific Evaluation ──
-    # These bonuses are added AFTER tapering so they apply at full
-    # strength regardless of game phase.
-
-    # Compute raw material advantage (positive = White ahead)
-    w_mat = _count_material(board, chess.WHITE)
-    b_mat = _count_material(board, chess.BLACK)
-    mat_advantage = w_mat - b_mat
-
-    # Mop-up evaluation: when one side has a decisive material advantage,
-    # encourage driving the enemy king to the edge and bringing your king
-    # closer. This is critical for K+Q vs K, K+R vs K, K+B+B vs K.
-    if abs(mat_advantage) >= 200:  # at least two pawns up
-        winning_color = chess.WHITE if mat_advantage > 0 else chess.BLACK
-        losing_color = not winning_color
-        sign = 1 if winning_color == chess.WHITE else -1
-
-        losing_king = board.king(losing_color)
-        winning_king = board.king(winning_color)
-
-        # Reward pushing the losing king to the edge
-        edge_bonus = _king_edge_distance(losing_king) * 15
-
-        # Reward keeping the winning king close to the losing king
-        king_dist = _chebyshev_distance(winning_king, losing_king)
-        proximity_bonus = (14 - king_dist) * 8
-
-        # Stronger bonus when advantage is overwhelming (Q or R+N/B)
-        advantage_scale = min(abs(mat_advantage) // 100, 10)
-        mop_up = (edge_bonus + proximity_bonus) * advantage_scale // 5
-
-        score += sign * mop_up
-
-        # K+B+B vs K: drive king to the correct corner
-        if _is_kbb_vs_k(board, winning_color):
-            corner_bonus = _kbb_corner_bonus(board, losing_king, winning_color)
-            score += sign * corner_bonus
-
-        # K+B+N vs K: drive king to the corner matching bishop's square color
-        if _is_kbn_vs_k(board, winning_color):
-            corner_bonus = _kbn_corner_bonus(board, losing_king, winning_color)
-            score += sign * corner_bonus
-
-    # Stalemate avoidance: when we have a big advantage, penalize positions
-    # where the losing side has very few legal moves (risk of stalemate)
-    if abs(mat_advantage) >= 200:
-        losing_color = chess.BLACK if mat_advantage > 0 else chess.WHITE
-        if board.turn == losing_color:
-            num_moves = len(list(board.legal_moves))
-            if num_moves <= 2:
-                # Dangerous: close to stalemate, penalize the winning side
-                sign = 1 if mat_advantage > 0 else -1
-                score -= sign * (60 - num_moves * 25)
-
-    # 50-move rule awareness: as we approach 50 moves without progress,
-    # reduce the winning side's score to encourage decisive play
-    halfmove_clock = board.halfmove_clock
-    if halfmove_clock > 30 and abs(score) > 100:
-        # Reduce score proportionally as we approach the 50-move limit
-        decay_factor = max(0, 100 - halfmove_clock) / 70
-        abs_score = abs(score)
-        score = int(abs_score * decay_factor) * (1 if score > 0 else -1)
-
+    score = int(total / TOTAL_PHASE) + (10 if board.turn else -10)
+    if board.halfmove_clock > 60:
+        score = int(score * max(0, 100 - board.halfmove_clock) / 40)
     return score
 
 
-# ─────────────────────────────────────────────────────────
-# ENDGAME HELPER FUNCTIONS
-# ─────────────────────────────────────────────────────────
-def _count_material(board, color):
-    """Count non-king material for a side."""
-    total = 0
-    for pt, val in PIECE_VALUES.items():
-        if pt != chess.KING:
-            total += len(board.pieces(pt, color)) * val
-    return total
+def evaluate(board, ply=0):
+    """Positive scores favor White."""
+    if board.is_checkmate():
+        return (-1 if board.turn else 1) * (MATE_SCORE - ply)
+    if board.is_game_over() or board.halfmove_clock >= 100 or board.is_repetition(3):
+        return 0
+    return static_score(board)
 
 
 def _king_edge_distance(sq):
@@ -513,70 +323,6 @@ def _chebyshev_distance(sq1, sq2):
     f1, r1 = chess.square_file(sq1), chess.square_rank(sq1)
     f2, r2 = chess.square_file(sq2), chess.square_rank(sq2)
     return max(abs(f1 - f2), abs(r1 - r2))
-
-
-def _is_kbb_vs_k(board, winning_color):
-    """Check if it's K+B+B vs K (exactly two bishops, no other pieces)."""
-    losing_color = not winning_color
-    # Losing side: only king
-    for pt in (chess.PAWN, chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN):
-        if board.pieces(pt, losing_color):
-            return False
-    # Winning side: exactly two bishops, no other pieces
-    if len(board.pieces(chess.BISHOP, winning_color)) != 2:
-        return False
-    for pt in (chess.PAWN, chess.KNIGHT, chess.ROOK, chess.QUEEN):
-        if board.pieces(pt, winning_color):
-            return False
-    return True
-
-
-def _kbb_corner_bonus(board, losing_king_sq, winning_color):
-    """In K+B+B vs K, drive the losing king to a corner matching the
-    bishop colors. Two same-colored bishops can't mate, but two
-    opposite-colored bishops should drive the king to either corner."""
-    bishops = list(board.pieces(chess.BISHOP, winning_color))
-    if len(bishops) != 2:
-        return 0
-
-    # Check if bishops are on opposite colors
-    b1_color = (chess.square_file(bishops[0]) + chess.square_rank(bishops[0])) % 2
-    b2_color = (chess.square_file(bishops[1]) + chess.square_rank(bishops[1])) % 2
-
-    if b1_color == b2_color:
-        return 0  # same colored bishops, can't mate (shouldn't happen in normal K+B+B)
-
-    # Drive king to any corner
-    losing_file = chess.square_file(losing_king_sq)
-    losing_rank = chess.square_rank(losing_king_sq)
-
-    # Distance to nearest corner
-    corners = [(0, 0), (0, 7), (7, 0), (7, 7)]
-    min_corner_dist = min(
-        max(abs(losing_file - cf), abs(losing_rank - cr))
-        for cf, cr in corners
-    )
-
-    # Bonus for being close to a corner (max 7, min 0)
-    return (7 - min_corner_dist) * 20
-
-
-def _is_kbn_vs_k(board, winning_color):
-    """Check if it's K+B+N vs K (exactly one bishop + one knight, no other pieces)."""
-    losing_color = not winning_color
-    # Losing side: only king
-    for pt in (chess.PAWN, chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN):
-        if board.pieces(pt, losing_color):
-            return False
-    # Winning side: exactly one bishop + one knight, nothing else
-    if len(board.pieces(chess.BISHOP, winning_color)) != 1:
-        return False
-    if len(board.pieces(chess.KNIGHT, winning_color)) != 1:
-        return False
-    for pt in (chess.PAWN, chess.ROOK, chess.QUEEN):
-        if board.pieces(pt, winning_color):
-            return False
-    return True
 
 
 def _kbn_corner_bonus(board, losing_king_sq, winning_color):
@@ -617,4 +363,3 @@ def _kbn_corner_bonus(board, losing_king_sq, winning_color):
     proximity_bonus = (7 - king_dist) * 10
 
     return corner_bonus + proximity_bonus
-

@@ -2,7 +2,7 @@ import chess
 import time
 from dataclasses import dataclass
 
-from algorithms.evaluation import evaluate, MATE_SCORE
+from algorithms.evaluation import static_score, MATE_SCORE
 from algorithms.move_generation import generate_legal_moves
 from algorithms.move_ordering import order_moves
 from algorithms.transposition import lookup, probe_move, store
@@ -12,7 +12,6 @@ MAX_CHECK_EXTENSIONS = 3
 # LMR: moves searched before reductions kick in
 LMR_FULL_DEPTH_MOVES = 3
 LMR_REDUCTION_LIMIT = 3  # minimum depth to start reducing
-DELTA_MARGIN = 200  # Delta pruning margin in quiescence
 
 
 # -------------------------------------------------
@@ -36,51 +35,44 @@ class SearchStats:
 # -------------------------------------------------
 def quiescence(board, alpha, beta, ply, stats: SearchStats):
     """
-    Negamax quiescence search — only considers captures (and all moves
-    when in check) to resolve tactical sequences before returning a
+    Negamax quiescence search — considers captures, promotions and all moves
+    when in check to resolve tactical sequences before returning a
     static evaluation.
     """
     stats.qnodes += 1
     if ply > stats.max_qply:
         stats.max_qply = ply
 
-    if board.is_checkmate():
-        return -MATE_SCORE + ply
-    if board.is_stalemate():
-        return 0
-
-    stand_pat = evaluate(board, ply)
-    # In negamax, positive = good for side to move, but our evaluate()
-    # returns positive = good for White. Flip for Black.
-    if not board.turn:  # Black to move
-        stand_pat = -stand_pat
-
-    if stand_pat >= beta:
-        return beta
-    if stand_pat > alpha:
-        alpha = stand_pat
-
-    # In check → search all moves; otherwise only captures
     in_check = board.is_check()
     if in_check:
-        moves = list(board.legal_moves)
-    else:
-        moves = [m for m in board.legal_moves if board.is_capture(m)]
-
-        # Delta pruning: if even capturing the best piece can't raise
-        # alpha, skip remaining captures (not in check)
-        if stand_pat + 1000 + DELTA_MARGIN < alpha:
-            return alpha
+        moves = list(board.generate_legal_moves())
+        if not moves:
+            return -MATE_SCORE + ply
+    if _draw(board, ply):
+        return 0
+    if not in_check:
+        # A side in check cannot stand pat. Outside check, include non-capture
+        # promotions as well as captures, including en passant.
+        if not any(board.generate_legal_moves()):
+            return 0
+        stand_pat = static_score(board) * (1 if board.turn else -1)
+        if stand_pat >= beta:
+            return stand_pat
+        alpha = max(alpha, stand_pat)
+        moves = list(board.generate_legal_captures())
+        seventh = chess.BB_RANK_7 if board.turn else chess.BB_RANK_2
+        candidates = board.pawns & board.occupied_co[board.turn] & seventh
+        if candidates:
+            moves.extend(board.generate_legal_moves(candidates, ~board.occupied))
 
     moves = order_moves(board, moves)
-
     for move in moves:
         board.push(move)
         score = -quiescence(board, -beta, -alpha, ply + 1, stats)
         board.pop()
 
         if score >= beta:
-            return beta
+            return score
         if score > alpha:
             alpha = score
 
@@ -105,34 +97,26 @@ def negamax(board, depth, alpha, beta, ply, check_ext_used, stats,
     if ply > stats.max_ply:
         stats.max_ply = ply
 
-    # ── Repetition draw ──
-    if board.is_repetition(2):
-        return 0, None
-
-    # ── TT probe ──
-    cached = lookup(board, depth, alpha, beta, stats=stats)
-    if cached is not None:
-        return cached
-
-    original_alpha = alpha
-
-    # ── Terminal / game-over ──
-    if board.is_game_over():
-        score = evaluate(board, ply)
-        if not board.turn:
-            score = -score
-        return score, None
-
-    # ── Leaf node → quiescence ──
     if depth <= 0:
         return quiescence(board, alpha, beta, ply, stats), None
 
     in_check = board.is_check()
+    if _draw(board, ply):
+        if in_check and not any(board.generate_legal_moves()):
+            return -MATE_SCORE + ply, None
+        return 0, None
+
+    cached = lookup(board, depth, alpha, beta, stats=stats, ply=ply)
+    if cached is not None:
+        return cached
+
+    original_alpha = alpha
     tt_move = probe_move(board)
 
     # ── Null Move Pruning ──
     # Skip when: in check, at root, low depth, or very few pieces (zugzwang risk)
-    if (not in_check and depth >= 3 and ply > 0
+    if (not in_check and depth >= 3 and ply > 0 and beta == alpha + 1
+            and board.peek() and abs(beta) < MATE_SCORE - 1000
             and _has_non_pawn_material(board)):
         board.push(chess.Move.null())
         # Reduced-depth search
@@ -152,11 +136,7 @@ def negamax(board, depth, alpha, beta, ply, check_ext_used, stats,
                         killers=ply_killers, history=history)
 
     if not moves:
-        # No legal moves: checkmate or stalemate
-        score = evaluate(board, ply)
-        if not board.turn:
-            score = -score
-        return score, None
+        return (-MATE_SCORE + ply if in_check else 0), None
 
     best_move = None
     best_value = -float("inf")
@@ -171,7 +151,8 @@ def negamax(board, depth, alpha, beta, ply, check_ext_used, stats,
         new_ext = check_ext_used
 
         # ── Check extension ──
-        if board.is_check() and check_ext_used < MAX_CHECK_EXTENSIONS:
+        gives_check = board.is_check()
+        if gives_check and check_ext_used < MAX_CHECK_EXTENSIONS:
             new_depth = depth  # don't reduce depth if extending
             new_ext += 1
 
@@ -186,11 +167,11 @@ def negamax(board, depth, alpha, beta, ply, check_ext_used, stats,
             reduction = 0
             if (moves_searched >= LMR_FULL_DEPTH_MOVES
                     and depth >= LMR_REDUCTION_LIMIT
-                    and not in_check
+                    and not in_check and not gives_check
                     and not is_capture
                     and not move.promotion):
                 reduction = 1
-                if moves_searched >= 6:
+                if moves_searched >= 10 and depth >= 5:
                     reduction = 2
 
             # Zero-window search (PVS) with possible LMR
@@ -236,17 +217,18 @@ def negamax(board, depth, alpha, beta, ply, check_ext_used, stats,
                         killers[ply].pop()
             break
 
-    store(board, depth, best_value, best_move, original_alpha, beta)
+    store(board, depth, best_value, best_move, original_alpha, beta, ply=ply)
     return best_value, best_move
 
 
+def _draw(board, ply):
+    # Avoid cycles in search, but still choose a move on a second root visit.
+    return (board.is_insufficient_material() or board.halfmove_clock >= 100
+            or (board.halfmove_clock >= 4 and board.is_repetition(2 if ply else 3)))
+
+
 def _has_non_pawn_material(board):
-    """Check if the side to move has at least one non-pawn, non-king piece."""
-    color = board.turn
-    for pt in (chess.KNIGHT, chess.BISHOP, chess.ROOK, chess.QUEEN):
-        if board.pieces(pt, color):
-            return True
-    return False
+    return bool(board.occupied_co[board.turn] & ~(board.pawns | board.kings))
 
 
 # -------------------------------------------------
@@ -320,11 +302,13 @@ def iterative_deepening(board, max_depth, engine_is_black=True):
         best_value = value
 
         prev_score = value
+        if abs(value) >= MATE_SCORE - depth:
+            break
 
     elapsed = time.time() - start
 
     # Convert negamax score back to White-positive convention for display
-    if engine_is_black:
+    if not board.turn:
         best_value = -best_value
 
     return best_move, best_value, best_depth, stats, elapsed
