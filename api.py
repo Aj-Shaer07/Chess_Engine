@@ -30,7 +30,7 @@ _search_lock = threading.Lock()
 class EngineMoveRequest(BaseModel):
     fen: Optional[str] = None
     moves: List[str] = Field(default_factory=list)
-    depth: int = Field(default=4, ge=1, le=6)
+    depth: int = Field(default=4, ge=1, le=8)
 
 
 class EngineStats(BaseModel):
@@ -136,8 +136,25 @@ def replay(req: EngineMoveRequest) -> chess.Board:
     return board
 
 
+class PositionRequest(EngineMoveRequest):
+    include_premoves: bool = False
+
+
+def premove_options(board: chess.Board) -> List[str]:
+    """Replies legal after at least one opponent move, including recaptures."""
+    replies = set()
+    for move in board.generate_legal_moves():
+        board.push(move)
+        try:
+            if not board.is_game_over():
+                replies.update(reply.uci() for reply in board.generate_legal_moves())
+        finally:
+            board.pop()
+    return sorted(replies)
+
+
 @app.post("/api/position")
-def position(req: EngineMoveRequest):
+def position(req: PositionRequest):
     """Use the same chess rules for the browser and the engine."""
     board = replay(req)
     san = None
@@ -146,7 +163,7 @@ def position(req: EngineMoveRequest):
         san = board.san(last)
         board.push(last)
     outcome = board.outcome()
-    return {
+    result = {
         "fen": board.fen(),
         "san": san,
         "legal": [] if outcome else [move.uci() for move in board.legal_moves],
@@ -154,6 +171,9 @@ def position(req: EngineMoveRequest):
         "result": board.result(),
         "reason": outcome.termination.name.lower().replace("_", " ") if outcome else "",
     }
+    if isinstance(req, PositionRequest) and req.include_premoves:
+        result["premoves"] = [] if outcome else premove_options(board)
+    return result
 
 
 @app.post("/api/engine-move", response_model=EngineMoveResponse)

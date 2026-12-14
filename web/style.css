@@ -128,3 +128,9 @@ aside{height:475px}.scene{aspect-ratio:auto;height:94px;background-position:50% 
  nav button{padding:9px 7px}
  #sound,#settings{padding:7px}
 }
+
+.square.queued:before{background:#d6575999;box-shadow:inset 0 0 0 3px #ff9390}
+#cancelPremove,.premoveHint{font-size:13px;font-weight:600;padding:7px 10px;border-radius:8px}
+#cancelPremove{background:#ff93901a;color:#ffaaa5;gap:5px}
+#cancelPremove svg{width:16px;height:16px}
+.premoveHint{color:var(--accent);background:#ffb47312}

@@ -68,6 +68,33 @@ const humanTurn=()=>game.side===turnAt(end());
 const start="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const position=()=>game.positions[cursor-1] || game.root || {fen:start,legal:initial};
 let initial=[];
+// A premove belongs only to the pending engine turn. Never persist it.
+let queued=null, options=[], choosingPremove=false;
+const canQueue=()=>busy && !humanTurn() && prefs.premoves!==false && options.length>0;
+function availableMoves(){
+  if(editing || finished() || cursor!==end()) return [];
+  if(canQueue()) return options;
+  return !busy && humanTurn()?position().legal:[];
+}
+function clearInput(){
+  selected=drag=queued=null;
+  if(choosingPremove) dialog.close();
+  choosingPremove=false;
+}
+function cancelPremove(){
+  clearInput();
+  render();
+}
+dialog.addEventListener("close",()=>{choosingPremove=false});
+function submitMove(move){
+  if(canQueue()){
+    selected=null;
+    queued=move;
+    render();
+  }else if(availableMoves().includes(move)){
+    advance(move);
+  }
+}
 function squares(fen){
   const map={};
   fen.split(" ")[0].split("/").forEach((rank,r)=>{
@@ -90,9 +117,9 @@ function tone(){
   o.start();o.stop(t+.1);
 }
 document.addEventListener("pointerdown",()=>{if(prefs.sound && window.AudioContext) audio??=new AudioContext()});
-async function post(path,moves,signal,fen=game.root?.fen){
+async function post(path,moves,signal,fen=game.root?.fen,includePremoves=false){
   const response=await fetch("/api/"+path,{method:"POST",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({fen,moves,depth:game.depth}),signal});
+    body:JSON.stringify({fen,moves,depth:game.depth,include_premoves:includePremoves}),signal});
   if(!response.ok) throw Error(response.status===400?"Invalid position. Check the kings, pawns and side to move.":"Position unavailable");
   return response.json();
 }
@@ -100,11 +127,23 @@ async function advance(move){
   request?.abort();
   request=new AbortController();
   const {signal}=request;
-  busy=true; error=false; selected=null;
+  clearInput();
+  options=[];
+  busy=true; error=false;
   render();
   try{
     const moves=game.positions.map(p=>p.move);
-    if(!game.root && !initial.length) initial=(await post("position",[],signal)).legal;
+    if(!game.root && !initial.length && humanTurn()){
+      initial=(await post("position",[],signal)).legal;
+    }
+    // An engine-first setup or a resumed game has no pending options.
+    if(!signal.aborted && !humanTurn() && !finished()){
+      const pending=await post("position",moves,signal,game.root?.fen,true);
+      if(signal.aborted) return;
+      options=pending.premoves;
+      if(!game.root && !end()) initial=pending.legal;
+      render();
+    }
     if(signal.aborted) return;
     while(!finished() && (move || !humanTurn())){
       const engine=!humanTurn();
@@ -116,20 +155,23 @@ async function advance(move){
         info=reply.info;
       }
       moves.push(move);
-      const result=await post("position",moves,signal);
+      const {premoves=[],...result}=await post("position",moves,signal,game.root?.fen,!engine);
       if(signal.aborted) return;
       const follow=cursor===end();
       game.positions.push({...result,move,info});
       if(follow) cursor=end();
       saveGame();
-      move=null;
+      // Validate against the actual reply, including check and game over.
+      move=engine && follow && result.legal.includes(queued)?queued:null;
+      clearInput();
+      options=premoves;
       tone();
       render();
     }
   }catch(e){
     if(!signal.aborted){error=true;console.error(e)}
   }finally{
-    if(!signal.aborted){busy=false;render()}
+    if(!signal.aborted){busy=false;options=[];clearInput();render()}
   }
 }
 
@@ -141,20 +183,25 @@ function result(g){
   return (last.result==="1-0")===(g.side==="w")?"You won":"Engine won";
 }
 function depthOptions(prefix=""){
-  return [1,2,3,4,5,6].map(n=>
+  return [1,2,3,4,5,6,7,8].map(n=>
     `<option value="${n}" ${n===game.depth?"selected":""}>${prefix}${n}</option>`
   ).join("");
 }
 function player(side){
   const you=side===game.side;
   const active=turnAt(cursor)===side && !finished();
+  const pending=you && canQueue() && cursor===end();
+  const indicator=queued
+    ? `<button id="cancelPremove" title="Cancel premove" aria-label="Cancel premove">Queued ${queued} ${icon("close")}</button>`
+    : '<span class="premoveHint">Premove</span>';
   return `<span class="avatar ${you?"":"bot"}">${icon(you?"user":"bot")}</span>
     ${you ? `You <span class="badge">${side==="w"?"White":"Black"}</span>`
           : `Evergreen <select id="liveDepth" aria-label="Engine depth" title="Depth for the next search. Higher levels take longer.">${depthOptions("Depth ")}</select>`}
-    ${active?'<i class="turn"></i>':""}<div class="spacer"></div><span class="clock" title="Unlimited time">${icon("infinity")}</span>`;
+    ${active?'<i class="turn"></i>':""}<div class="spacer"></div>${pending?indicator:`<span class="clock" title="Unlimited time">${icon("infinity")}</span>`}`;
 }
 function drawBoard(){
   const pos=editing?{legal:[]}:position(), map=editing?draft:squares(pos.fen);
+  const hints=selected?availableMoves():[];
   const names={p:"pawn",n:"knight",r:"rook",b:"bishop",k:"king",q:"queen"};
   let html="";
   for(let i=0;i<64;i++){
@@ -164,8 +211,9 @@ function drawBoard(){
     if((j%8+rank)%2) classes.push("dark");
     if(pos.move?.includes(sq)) classes.push("moved");
     if(selected===sq) classes.push("selected");
+    if(queued?.includes(sq)) classes.push("queued");
     if(pos.check && p===(turnAt(cursor)==="b"?"k":"K")) classes.push("check");
-    if(selected && prefs.hints && pos.legal.some(m=>m.startsWith(selected+sq))) classes.push(p?"capture":"target");
+    if(selected && prefs.hints && hints.some(m=>m.startsWith(selected+sq))) classes.push(p?"capture":"target");
     const label=p?(white(p)?"White ":"Black ")+names[p.toLowerCase()]:"empty";
     html+=`<button class="${classes.join(" ")}" data-square="${sq}" aria-label="${sq} ${label}">
       ${prefs.labels && !(i%8)?'<span class="rank">'+rank+'</span>':""}
@@ -220,6 +268,7 @@ function render(){
   if(editing){drawPalette();drawBoard();return}
   $("top").innerHTML=player(flipped?"w":"b");
   $("bottom").innerHTML=player(flipped?"b":"w");
+  if($("cancelPremove")) $("cancelPremove").onclick=cancelPremove;
   $("liveDepth").onchange=e=>{
     game.depth=Number(e.target.value);
     saveGame();
@@ -235,13 +284,15 @@ function render(){
 }
 function choose(sq){
   if(editing) return place(sq);
-  if(busy || !humanTurn() || finished() || cursor!==end()) return;
-  const legal=position().legal;
+  const legal=availableMoves();
+  if(!legal.length) return;
+  if(queued) return cancelPremove();
   const moves=legal.filter(m=>m.startsWith(selected+sq));
-  if(moves.length===1) return advance(moves[0]);
+  if(moves.length===1) return submitMove(moves[0]);
   if(moves.length){
+    choosingPremove=canQueue();
     modal("Promote pawn",'<div class="choices">'+moves.map(m=>`<button aria-label="Promote to ${m[4]}" data-promote="${m}">${piece(game.side==="w"?m[4].toUpperCase():m[4])}</button>`).join("")+"</div>");
-    $("content").querySelectorAll("button").forEach(b=>b.onclick=()=>{dialog.close();advance(b.dataset.promote)});
+    $("content").querySelectorAll("button").forEach(b=>b.onclick=()=>{dialog.close();submitMove(b.dataset.promote)});
     return;
   }
   selected=selected!==sq && legal.some(m=>m.startsWith(sq))?sq:null;
@@ -252,9 +303,9 @@ let drag=null;
 board.onpointerdown=e=>{
   const cell=e.target.closest("[data-square]");
   if(!cell || e.button!==0) return;
-  if(!editing && (busy || !humanTurn() || finished() || cursor!==end())) return;
+  if(queued) return;
   const sq=cell.dataset.square;
-  if(editing ? !draft[sq] : !position().legal.some(m=>m.startsWith(sq))) return;
+  if(editing ? !draft[sq] : !availableMoves().some(m=>m.startsWith(sq))) return;
   drag={sq,x:e.clientX,y:e.clientY};
   board.setPointerCapture(e.pointerId);
 };
@@ -288,7 +339,8 @@ board.onpointerup=e=>{
 };
 board.onclick=e=>{if(!e.detail && e.target.dataset.square) choose(e.target.dataset.square)};
 function view(i){
-  cursor=Math.min(end(),Math.max(0,i));selected=null;render();
+  clearInput();
+  cursor=Math.min(end(),Math.max(0,i));render();
 }
 $("panel").onclick=e=>{if(e.target.dataset.ply) view(Number(e.target.dataset.ply))};
 $("first").onclick=()=>view(0);
@@ -296,7 +348,9 @@ $("previous").onclick=()=>view(cursor-1);
 $("next").onclick=()=>view(cursor+1);
 $("last").onclick=()=>view(end());
 document.onkeydown=e=>{
-  if(dialog.open || editing || e.target.tagName==="SELECT") return;
+  if(dialog.open || editing) return;
+  if(e.key==="Escape" && (queued || selected)) return cancelPremove();
+  if(e.target.tagName==="SELECT") return;
   if(e.key==="ArrowLeft") view(cursor-1);
   if(e.key==="ArrowRight") view(cursor+1);
 };
@@ -312,7 +366,7 @@ $("undo").onclick=()=>{
 $("resign").onclick=()=>{
   modal("Resign this game?",'<button id="confirm" class="primary">Resign</button>');
   $("confirm").onclick=()=>{
-    request?.abort();busy=false;error=false;game.resigned=true;
+    stopSearch();game.resigned=true;
     saveGame();dialog.close();view(end());
   };
 };
@@ -356,12 +410,17 @@ function applySettings(){
 $("settings").onclick=()=>{
   modal("Board settings",`<label>Board theme<select id="theme"><option value="forest">Forest</option><option value="slate">Slate</option><option value="walnut">Walnut</option></select></label>
   <label>Coordinates<input type="checkbox" id="labels"></label>
-  <label>Legal moves<input type="checkbox" id="hints"></label>`);
+  <label>Legal moves<input type="checkbox" id="hints"></label>
+  <label>Premoves<input type="checkbox" id="premoves"></label>`);
   $("theme").value=prefs.theme;
   $("theme").onchange=e=>{prefs.theme=e.target.value;applySettings()};
-  for(const key of ["labels","hints"]){
-    $(key).checked=prefs[key];
-    $(key).onchange=e=>{prefs[key]=e.target.checked;applySettings()};
+  for(const key of ["labels","hints","premoves"]){
+    $(key).checked=prefs[key]!==false;
+    $(key).onchange=e=>{
+      prefs[key]=e.target.checked;
+      if(key==="premoves") clearInput();
+      applySettings();
+    };
   }
 };
 $("sound").onclick=()=>{prefs.sound=!prefs.sound;applySettings();tone()};
@@ -386,7 +445,8 @@ function snapshot(){
 function stopSearch(){
   request?.abort();
   busy=error=false;
-  selected=drag=null;
+  clearInput();
+  options=[];
 }
 function restore(session){
   ({game,cursor,flipped,stats,editing}=session);
@@ -484,8 +544,9 @@ function changedBoard(){
   drawBoard();
 }
 board.oncontextmenu=e=>{
-  if(!editing) return;
+  if(!editing && !canQueue()) return;
   e.preventDefault();
+  if(!editing) return cancelPremove();
   const cell=e.target.closest("[data-square]");
   if(cell) place(cell.dataset.square,true);
 };

@@ -8,7 +8,9 @@ python -m pip install -r requirements.txt
 python -m uvicorn api:app --host 127.0.0.1 --port 8127
 ```
 
-Open [Evergreen Chess](http://127.0.0.1:8127/) and click or drag a piece. Use the **Depth** dropdown beside Evergreen to change the next search from 1 to 6 without resetting the board. Higher values take longer. Opening book and tablebase moves bypass search. Use **New game** to select your side and starting depth. Arrow keys step through moves. **Play** returns to the latest position. Games and preferences are stored in the current browser.
+Open [Evergreen Chess](http://127.0.0.1:8127/) and click or drag a piece. Use the **Depth** dropdown beside Evergreen to change the next search from 1 to 8 without resetting the board. Higher values take longer. Opening book and tablebase moves bypass search. Use **New game** to select your side and starting depth. Arrow keys step through moves. **Play** returns to the latest position. Games and preferences are stored in the current browser.
+
+Premoves are on by default in Play and Analysis. Click or drag during the engine's turn to queue one move. It plays only if legal after the engine replies. Press Escape, right-click the board, or click the queued move button to cancel. Disable premoves in board settings.
 
 FastAPI serves the website from `web/` without a frontend build. The [API docs](http://127.0.0.1:8127/docs) describe the legal position and engine move endpoints. Run from the repository root so the engine can find the Syzygy files.
 
@@ -17,6 +19,15 @@ FastAPI serves the website from `web/` without a frontend build. The [API docs](
 Open [Analysis](http://127.0.0.1:8127/#analysis) to experiment without changing the saved game. Select a piece above or below the board and click a square. Drag existing pieces to move them, or right-click to erase. Use **Clear** for an empty board, **From Play** for the position you were viewing, or paste a FEN and choose **Load FEN**.
 
 Set **To move**, **Play as**, depth and castling rights. Choose opposite colors for the first two settings to have Evergreen move first. Click **Play position**. Use **Edit position** to branch from a reviewed move, or **Restart** to replay the setup. The analysis session stays in memory until the page reloads.
+
+## Deploy on Render
+
+1. In the [Render dashboard](https://dashboard.render.com/), choose **New → Web Service** and connect the GitHub repository `Aj-Shaer07/Chess_Engine`.
+2. Select branch `lovable-webapp` and runtime **Python 3**. Leave **Root Directory** empty.
+3. Set **Build Command** to `pip install -r requirements.txt` and **Start Command** to `uvicorn api:app --host 0.0.0.0 --port $PORT`.
+4. Set **Health Check Path** to `/health`, select an instance and deploy. Open the service URL and check that `/health` reports both `tablebase_loaded` and `opening_book_loaded` as true.
+
+One web service hosts the board and engine. Depth 8 can be slow on shared CPUs and engine searches run one at a time per process. See [Render's FastAPI guide](https://render.com/docs/deploy-fastapi).
 
 ## Defensive endgames
 

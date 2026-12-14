@@ -2,10 +2,39 @@ import unittest
 
 from fastapi import HTTPException
 
-from api import EngineMoveRequest, position
+from pydantic import ValidationError
+
+from api import EngineMoveRequest, PositionRequest, position
 
 
 class PositionTests(unittest.TestCase):
+    def test_depth_range(self):
+        self.assertEqual(EngineMoveRequest().depth, 4)
+        self.assertEqual(EngineMoveRequest(depth=8).depth, 8)
+        for depth in (0, 9):
+            with self.assertRaises(ValidationError):
+                EngineMoveRequest(depth=depth)
+
+    def test_conditional_premoves(self):
+        before = position(PositionRequest(moves=["e2e4"], include_premoves=True))
+        self.assertIn("g1f3", before["premoves"])
+        self.assertIn("e4d5", before["premoves"])
+        self.assertNotIn("g8f6", before["premoves"])
+        for reply in ("d7d5", "e7e5"):
+            after = position(PositionRequest(moves=["e2e4", reply]))
+            self.assertNotIn("premoves", after)
+            self.assertEqual("e4d5" in after["legal"], reply == "d7d5")
+
+    def test_special_premoves(self):
+        for fen, moves in [
+            ("8/P7/8/8/8/8/5k2/7K b - - 0 1", {"a7a8" + p for p in "qrbn"}),
+            ("4k3/8/8/8/8/8/8/R3K2R b KQ - 0 1", {"e1g1", "e1c1"}),
+            ("4k3/3p4/8/4P3/8/8/8/4K3 b - - 0 1", {"e5d6"}),
+        ]:
+            response = position(PositionRequest(fen=fen, include_premoves=True))
+            self.assertTrue(moves <= set(response["premoves"]))
+            self.assertEqual(response["fen"], fen)
+
     def test_start_and_response(self):
         self.assertEqual(len(position(EngineMoveRequest())["legal"]), 20)
         after = position(EngineMoveRequest(moves=["e2e4"]))
@@ -18,10 +47,11 @@ class PositionTests(unittest.TestCase):
         self.assertEqual(error.exception.status_code, 400)
 
     def test_checkmate(self):
-        after = position(EngineMoveRequest(moves=["f2f3", "e7e5", "g2g4", "d8h4"]))
+        after = position(PositionRequest(include_premoves=True, moves=["f2f3", "e7e5", "g2g4", "d8h4"]))
         self.assertEqual(after["result"], "0-1")
         self.assertEqual(after["san"], "Qh4#")
         self.assertEqual(after["legal"], [])
+        self.assertEqual(after["premoves"], [])
 
     def test_promotions(self):
         after = position(EngineMoveRequest(fen="8/P7/8/8/8/8/5k2/7K w - - 0 1"))
