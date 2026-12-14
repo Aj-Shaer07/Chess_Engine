@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import chess
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -59,12 +59,15 @@ class EngineMoveResponse(BaseModel):
     reason: str = ""
 
 
-def _run_search(board: chess.Board, depth: int) -> Dict[str, Any]:
+def _run_search(board: chess.Board, depth: int, cancelled=None) -> Dict[str, Any]:
     """Run engine search safely under lock and return JSON-serializable response."""
     engine_is_black = board.turn == chess.BLACK
     with _search_lock:
+        if cancelled and cancelled():
+            raise HTTPException(status_code=499, detail="Client disconnected")
         move, info = engine_search.search_with_info(
-            board, depth, engine_is_black=engine_is_black
+            board, depth, engine_is_black=engine_is_black,
+            cancelled=cancelled,
         )
 
     if move is None:
@@ -182,7 +185,7 @@ def position(req: PositionRequest):
 
 
 @app.post("/api/engine-move", response_model=EngineMoveResponse)
-async def engine_move(req: EngineMoveRequest) -> EngineMoveResponse:
+async def engine_move(req: EngineMoveRequest, request: Request = None) -> EngineMoveResponse:
     board = replay(req)
     if board.is_game_over():
         return EngineMoveResponse(
@@ -196,8 +199,23 @@ async def engine_move(req: EngineMoveRequest) -> EngineMoveResponse:
             info=None,
         )
 
-    result = await asyncio.to_thread(_run_search, board, req.depth)
-    return EngineMoveResponse(**result)
+    # Aborting fetch cannot kill a Python thread. Signal the running search
+    # so undo, restart and closed tabs release the shared engine promptly.
+    stopped = threading.Event()
+    task = asyncio.create_task(asyncio.to_thread(
+        _run_search, board, req.depth, stopped.is_set
+    ))
+    try:
+        while not task.done():
+            await asyncio.wait([task], timeout=0.15)
+            if not task.done() and request and await request.is_disconnected():
+                raise HTTPException(status_code=499, detail="Client disconnected")
+        return EngineMoveResponse(**task.result())
+    except engine_search.SearchStopped:
+        raise HTTPException(status_code=499, detail="Client disconnected")
+    finally:
+        stopped.set()
+        task.cancel()
 
 
 # Keep API and documentation routes ahead of the web client.

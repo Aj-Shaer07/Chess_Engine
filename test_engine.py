@@ -13,6 +13,24 @@ class EngineTests(unittest.TestCase):
     def setUp(self):
         transposition.clear()
 
+    def test_cancel_preserves_board_and_history(self):
+        board = chess.Board()
+        board.push_san("e4")
+        before = board.copy()
+        with self.assertRaises(search.SearchStopped):
+            search.iterative_deepening(board, 6, cancelled=lambda: True)
+        self.assertEqual(board, before)
+        self.assertEqual(board.move_stack, before.move_stack)
+
+    def test_stalemate_with_pinned_pawn(self):
+        # b7 cannot move off the a8-d5 diagonal.
+        board = chess.Board("k7/1pK5/8/1N1B4/8/8/8/8 b - - 0 1")
+        self.assertTrue(board.is_stalemate())
+        self.assertFalse(search._has_move_outside_check(board))
+        board.set_piece_at(chess.H7, chess.Piece(chess.PAWN, chess.BLACK))
+        self.assertTrue(search._has_move_outside_check(board))
+        self.assertTrue(search._has_move_outside_check(board.mirror()))
+
     def test_color_symmetry(self):
         board = chess.Board()
         self.assertEqual(static_score(board), 10)  # tempo only

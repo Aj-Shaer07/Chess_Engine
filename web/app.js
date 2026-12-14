@@ -155,8 +155,15 @@ async function advance(move){
   if(!move) render();
   try{
     const moves=game.positions.map(p=>p.move);
+    // Start the search alongside premove generation. Handle early failures
+    // immediately, but always confirm the human move before applying a reply.
+    let search;
+    function startSearch(){
+      search=post("engine-move",moves,signal).then(reply=>({reply}),failure=>({failure}));
+    }
     // An engine-first setup or a resumed game has no pending options.
     if(!signal.aborted && !humanTurn() && !finished()){
+      startSearch();
       const pending=await post("position",moves,signal,game.root?.fen,true);
       if(signal.aborted) return;
       options=pending.premoves;
@@ -167,7 +174,8 @@ async function advance(move){
       const engine=!humanTurn();
       let result;
       if(engine){
-        const reply=await post("engine-move",moves,signal);
+        const {reply,failure}=await search;
+        if(failure) throw failure;
         if(signal.aborted) return;
         const {uci,san,fen,legal,result:score,reason,is_check,info}=reply;
         move=uci;
@@ -179,6 +187,7 @@ async function advance(move){
         render();
         tone(preview.capture);
         moves.push(move);
+        startSearch();
         const {premoves=[],...confirmed}=await post("position",moves,signal,game.root?.fen,true);
         if(signal.aborted) return;
         preview=null;
@@ -196,7 +205,12 @@ async function advance(move){
       if(!move && !humanTurn() && !finished()) render();
     }
   }catch(e){
-    if(!signal.aborted){error=true;console.error(e)}
+    if(!signal.aborted){
+      stopSearch();
+      error=true;
+      console.error(e);
+      render();
+    }
   }finally{
     if(!signal.aborted){busy=false;preview=null;options=[];clearInput();render()}
   }

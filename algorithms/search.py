@@ -1,6 +1,7 @@
 import chess
 import time
 from dataclasses import dataclass, field
+from typing import Callable, Optional
 
 from algorithms.tablebase import probe_wdl
 from algorithms.evaluation import static_score, MATE_SCORE
@@ -18,6 +19,10 @@ LMR_REDUCTION_LIMIT = 3  # minimum depth to start reducing
 # -------------------------------------------------
 # STATS OBJECT
 # -------------------------------------------------
+class SearchStopped(Exception):
+    """Interrupt a partial iteration without publishing its root score."""
+
+
 @dataclass
 class SearchStats:
     nodes: int = 0
@@ -33,6 +38,8 @@ class SearchStats:
     # Search-local cache. Evaluation depends on piece placement, tempo
     # and clock decay, but not on castling rights or en passant.
     _scores: dict = field(default_factory=dict, repr=False)
+
+    stop: Optional[Callable[[], bool]] = field(default=None, repr=False)
 
     def stand_pat(self, board):
         key = (board.pawns, board.knights, board.bishops, board.rooks,
@@ -50,6 +57,24 @@ class SearchStats:
 # -------------------------------------------------
 # QUIESCENCE SEARCH (NEGAMAX)
 # -------------------------------------------------
+# A pawn off every rank, file and diagonal through its king cannot be
+# pinned. If it can step forward, this non-check position is not stalemate.
+_OFF_KING_LINES = tuple(
+    ~(chess.BB_RANKS[sq >> 3] | chess.BB_FILES[sq & 7] |
+      chess.BB_DIAG_ATTACKS[sq][0]) for sq in chess.SQUARES
+)
+
+
+def _has_move_outside_check(board):
+    side = board.turn
+    pawns = board.pawns & board.occupied_co[side]
+    if pawns:
+        free = pawns & _OFF_KING_LINES[board.king(side)]
+        if (free << 8 if side else free >> 8) & ~board.occupied:
+            return True
+    return any(board.generate_legal_moves())
+
+
 def quiescence(board, alpha, beta, ply, stats: SearchStats):
     """
     Negamax quiescence search — considers captures, promotions and all moves
@@ -57,6 +82,8 @@ def quiescence(board, alpha, beta, ply, stats: SearchStats):
     static evaluation.
     """
     stats.qnodes += 1
+    if stats.stop and (stats.nodes + stats.qnodes) % 32 == 0 and stats.stop():
+        raise SearchStopped
     if ply > stats.max_qply:
         stats.max_qply = ply
 
@@ -75,7 +102,7 @@ def quiescence(board, alpha, beta, ply, stats: SearchStats):
     if not in_check:
         # A side in check cannot stand pat. Outside check, include non-capture
         # promotions as well as captures, including en passant.
-        if not any(board.generate_legal_moves()):
+        if not _has_move_outside_check(board):
             return 0
         stand_pat = stats.stand_pat(board)
         if stand_pat >= beta:
@@ -116,6 +143,8 @@ def negamax(board, depth, alpha, beta, ply, check_ext_used, stats,
       - Killer / history heuristics
     """
     stats.nodes += 1
+    if stats.stop and (stats.nodes + stats.qnodes) % 32 == 0 and stats.stop():
+        raise SearchStopped
     if ply > stats.max_ply:
         stats.max_ply = ply
 
@@ -288,9 +317,9 @@ def _has_non_pawn_material(board):
 # -------------------------------------------------
 # ITERATIVE DEEPENING WITH ASPIRATION WINDOWS
 # -------------------------------------------------
-def iterative_deepening(board, max_depth, engine_is_black=True):
+def iterative_deepening(board, max_depth, engine_is_black=True, *, cancelled=None):
     stats = SearchStats()
-    start = time.time()
+    start = time.monotonic()
 
     best_move = None
     best_depth = 0
@@ -311,6 +340,12 @@ def iterative_deepening(board, max_depth, engine_is_black=True):
 
     prev_score = 0
     ASPIRATION_WINDOW = 50
+
+    if cancelled:
+        # An interrupt unwinds recursive calls before their board.pop().
+        # Preserve the caller's board and the full repetition history.
+        board = board.copy()
+        stats.stop = cancelled
 
     for depth in range(1, max_depth + 1):
         if depth <= 2:
@@ -360,7 +395,7 @@ def iterative_deepening(board, max_depth, engine_is_black=True):
             break
 
     stats._scores.clear()
-    elapsed = time.time() - start
+    elapsed = time.monotonic() - start
 
     # Convert negamax score back to White-positive convention for display
     if not board.turn:
@@ -372,7 +407,7 @@ def iterative_deepening(board, max_depth, engine_is_black=True):
 # -------------------------------------------------
 # UI HELPER (FOR GUI / TERMINAL)
 # -------------------------------------------------
-def search_with_info(board, max_depth, engine_is_black=True):
+def search_with_info(board, max_depth, engine_is_black=True, *, cancelled=None):
     # ── Opening book: Polyglot lookup ──
     book_loaded = False
     try:
@@ -440,7 +475,8 @@ def search_with_info(board, max_depth, engine_is_black=True):
             return tb_move, info
 
     move, value, depth, stats, elapsed = iterative_deepening(
-        board, max_depth, engine_is_black=engine_is_black
+        board, max_depth, engine_is_black=engine_is_black,
+        cancelled=cancelled,
     )
 
     if move is None:
