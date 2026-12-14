@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Evergreen Chess</title>
+<link rel="stylesheet" href="/style.css">
+<script defer src="/app.js"></script>
+</head>
+<body>
+<header><nav>
+  <div class="brand"><span data-icon="castle"></span>Evergreen</div>
+  <button class="active" id="play" data-icon="board">Play</button>
+  <button id="games" data-icon="history">Games</button>
+  <div class="spacer"></div>
+  <button id="sound" title="Toggle sound" aria-label="Toggle sound"></button>
+  <button id="settings" title="Board settings" aria-label="Board settings" data-icon="settings"></button>
+</nav></header>
+<main>
+  <section class="arena" aria-label="Chess game">
+    <div class="player" id="top"></div>
+    <div id="board" aria-label="Chessboard"></div>
+    <div class="player" id="bottom"></div>
+  </section>
+  <aside>
+    <div class="scene"><div class="sceneText"><small>PLAY VS ENGINE</small><h1 id="status" aria-live="polite"></h1></div></div>
+    <div class="tabs">
+      <button id="movesTab" data-icon="list" class="active">Moves</button>
+      <button id="statsTab" data-icon="pulse">Engine</button>
+    </div>
+    <div id="panel"></div>
+    <div class="controls">
+      <button id="first" title="First position" aria-label="First position" data-icon="first"></button>
+      <button id="previous" title="Previous move" aria-label="Previous move" data-icon="left"></button>
+      <button id="next" title="Next move" aria-label="Next move" data-icon="right"></button>
+      <button id="last" title="Latest position" aria-label="Latest position" data-icon="last"></button>
+    </div>
+    <div class="actions">
+      <button id="undo" data-icon="undo">Undo</button>
+      <button id="flip" data-icon="flip">Flip</button>
+      <button id="resign" data-icon="flag">Resign</button>
+    </div>
+    <button id="new" class="primary" data-icon="plus">New game</button>
+  </aside>
+</main>
+<dialog><div class="heading"><h2></h2><button aria-label="Close" id="close" data-icon="close"></button></div><div id="content"></div></dialog>
+</body></html>

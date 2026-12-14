@@ -1,9 +1,11 @@
 import asyncio
 import threading
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import chess
 from fastapi import FastAPI, HTTPException
+from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -111,12 +113,14 @@ def health() -> Dict[str, Any]:
     }
 
 
-@app.post("/api/engine-move", response_model=EngineMoveResponse)
-async def engine_move(req: EngineMoveRequest) -> EngineMoveResponse:
+def replay(req: EngineMoveRequest) -> chess.Board:
     try:
         board = chess.Board(req.fen) if req.fen else chess.Board()
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=f"Invalid FEN: {exc}")
+
+    if not board.is_valid():
+        raise HTTPException(status_code=400, detail="Invalid chess position")
 
     for uci_str in req.moves:
         try:
@@ -125,10 +129,36 @@ async def engine_move(req: EngineMoveRequest) -> EngineMoveResponse:
             raise HTTPException(
                 status_code=400, detail=f"Invalid UCI move '{uci_str}': {exc}"
             )
-        if move not in board.legal_moves:
+        if board.is_game_over() or move not in board.legal_moves:
             raise HTTPException(status_code=400, detail=f"Illegal move '{uci_str}'")
         board.push(move)
 
+    return board
+
+
+@app.post("/api/position")
+def position(req: EngineMoveRequest):
+    """Use the same chess rules for the browser and the engine."""
+    board = replay(req)
+    san = None
+    if board.move_stack:
+        last = board.pop()
+        san = board.san(last)
+        board.push(last)
+    outcome = board.outcome()
+    return {
+        "fen": board.fen(),
+        "san": san,
+        "legal": [] if outcome else [move.uci() for move in board.legal_moves],
+        "check": board.is_check(),
+        "result": board.result(),
+        "reason": outcome.termination.name.lower().replace("_", " ") if outcome else "",
+    }
+
+
+@app.post("/api/engine-move", response_model=EngineMoveResponse)
+async def engine_move(req: EngineMoveRequest) -> EngineMoveResponse:
+    board = replay(req)
     if board.is_game_over():
         return EngineMoveResponse(
             uci=None,
@@ -143,3 +173,7 @@ async def engine_move(req: EngineMoveRequest) -> EngineMoveResponse:
 
     result = await asyncio.to_thread(_run_search, board, req.depth)
     return EngineMoveResponse(**result)
+
+
+# Keep API and documentation routes ahead of the web client.
+app.mount("/", StaticFiles(directory=Path(__file__).parent / "web", html=True), name="web")

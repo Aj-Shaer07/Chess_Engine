@@ -1,0 +1,326 @@
+"use strict";
+const $ = id => document.getElementById(id);
+const icons = {
+  castle:"M3 2h4v4h3V2h4v4h3V2h4v7l-3 3 1 7H5l1-7-3-3zM3 22h18M7 10h10",
+  board:"M3 3h18v18H3zM3 9h18M3 15h18M9 3v18M15 3v18",
+  history:"M3 11a9 9 0 1 1 2 7M3 4v7h6m3-4v6l3 2",
+  sound:"M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8M19 5q7 7 0 14",
+  mute:"M3 9h4l5-5v16l-5-5H3zM16 9l6 6m0-6-6 6",
+  settings:"M4 7h5m4 0h7M4 17h9m4 0h3M13 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M17 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
+  bot:"M5 7h14q2 0 2 2v9q0 2-2 2H5q-2 0-2-2V9q0-2 2-2M12 7V3h-2M8 12v3m8-3v3M1 12v4m22-4v4",
+  user:"M17 8a5 5 0 1 1-10 0 5 5 0 0 1 10 0M3 21q0-6 9-6t9 6",
+  infinity:"M12 12C6 2 1 6 1 12s5 10 11 0 11-6 11 0-5 10-11 0",
+  list:"M4 6h1m4 0h12M4 12h1m4 0h12M4 18h1m4 0h12",
+  pulse:"M2 12h5l4-9 4 18 3-9h4",first:"M5 5v14M18 5l-7 7 7 7",last:"M19 5v14M6 5l7 7-7 7",
+  left:"M15 5l-7 7 7 7",right:"M9 5l7 7-7 7",undo:"M3 10h11q7 0 7 9M9 4l-6 6 6 6",
+  flip:"M3 9h17l-5-5M21 15H4l5 5",flag:"M5 22V4q4-3 8 0t8 0v10q-4 3-8 0t-8 0",
+  plus:"M4 12h16M12 4v16",close:"M5 5l14 14M5 19 19 5"
+};
+const icon = name => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="${icons[name]}"/></svg>`;
+document.querySelectorAll("[data-icon]").forEach(el=>el.insertAdjacentHTML("afterbegin",icon(el.dataset.icon)));
+
+// Original pieces share a weighted base and contrasting engraved details.
+const shapes = {
+  p:"M14 48Q14 41 24 33C18 29 19 23 25 20A9 9 0 1 1 39 20C45 23 46 29 40 33Q50 41 50 48Z",
+  r:"M14 48L19 41V24L12 18V7H21V13H28V7H36V13H43V7H52V18L45 24V41L50 48Z",
+  b:"M13 48Q28 41 22 34C7 22 27 14 29 11A5 5 0 1 1 35 11C37 14 57 22 42 34Q36 41 51 48Z",
+  n:"M12 48Q15 40 25 34L30 24L17 34Q10 36 7 29L17 15L24 12L23 5L32 10L39 6L39 12Q54 19 52 48Z",
+  q:"M17 48L19 39L8 15L23 28L20 10L30 26L32 7L35 26L45 10L41 28L56 15L45 39L47 48Z",
+  k:"M17 48L19 37C1 21 15 12 27 21L32 25L37 21C49 12 63 21 45 37L47 48ZM32 25Q17 11 32 11Q47 11 32 25ZM32 11V2M26 6H38"
+};
+const engraving = {
+  p:"M23 34Q32 32 41 34", r:"M14 18H50M19 24H45M19 41H45",
+  n:"M37 20Q45 30 30 43M21 19l3-1M12 28h1", b:"M22 34H42M23 39H41M32 20V30M27 25H37",
+  q:"M18 36Q32 31 46 36M19 41Q32 36 45 41",k:"M19 37Q32 31 45 37M19 42Q32 36 45 42M32 25V34"
+};
+const white = p => p === p.toUpperCase();
+function piece(p){
+  const type=p.toLowerCase(), ink=white(p)?"#19211f":"#0a100e";
+  const jewels=type==="q"?[[8,15],[20,10],[32,7],[45,10],[56,15]].map(([x,y])=>`<circle cx="${x}" cy="${y}" r="3.3"/>`).join(""):"";
+  return `<svg class="piece" aria-hidden="true" viewBox="0 0 64 64" fill="${white(p)?"#fffaf0":"#222827"}" stroke="${ink}" stroke-width="2.65" stroke-linecap="round" stroke-linejoin="round">
+  <path d="${shapes[type]}"/>${jewels}<path d="M13 48H51Q55 50 55 56H9Q9 50 13 48Z"/>
+  <path d="${engraving[type]}M14 48H50" fill="none" stroke="${white(p)?ink:"#b7c4bf"}" stroke-width="2"/></svg>`;
+}
+
+const dialog=document.querySelector("dialog");
+function modal(title,html){
+  document.querySelector("h2").textContent=title;
+  $("content").innerHTML=html;
+  dialog.showModal();
+}
+$("close").onclick=()=>dialog.close();
+const read=(key,fallback)=>JSON.parse(localStorage.getItem("evergreen."+key) || "null") ?? fallback;
+const write=(key,value)=>localStorage.setItem("evergreen."+key,JSON.stringify(value));
+const prefs=read("settings",{sound:true,labels:true,hints:true,theme:"forest"});
+const fresh=(side="w",depth=4)=>({side,depth,positions:[],resigned:false,date:Date.now()});
+let game=read("current",fresh()), cursor=game.positions.length, flipped=game.side==="b";
+let selected=null, busy=false, error=false, stats=false, request=null, audio;
+const end=()=>game.positions.length;
+const latest=()=>game.positions.at(-1);
+const finished=()=>game.resigned || (latest() && latest().result!=="*");
+const humanTurn=()=>game.side===(end()%2?"b":"w");
+const start="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+const position=()=>game.positions[cursor-1] || {fen:start,legal:initial};
+let initial=[];
+function squares(fen){
+  const map={};
+  fen.split(" ")[0].split("/").forEach((rank,r)=>{
+    let col=0;
+    for(const ch of rank){
+      if(Number(ch)) col+=Number(ch);
+      else map["abcdefgh"[col++]+(8-r)]=ch;
+    }
+  });
+  return map;
+}
+function tone(){
+  if(!prefs.sound || !audio) return;
+  const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime;
+  o.connect(g).connect(audio.destination);
+  o.frequency.value=latest()?.san.includes("x")?350:550;
+  o.frequency.exponentialRampToValueAtTime(100,t+.07);
+  g.gain.value=.17;
+  g.gain.exponentialRampToValueAtTime(.001,t+.09);
+  o.start();o.stop(t+.1);
+}
+document.addEventListener("pointerdown",()=>{if(prefs.sound && window.AudioContext) audio??=new AudioContext()});
+async function post(path,moves,signal){
+  const response=await fetch("/api/"+path,{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({moves,depth:game.depth}),signal});
+  if(!response.ok) throw Error("Position unavailable");
+  return response.json();
+}
+async function advance(move){
+  request?.abort();
+  request=new AbortController();
+  const {signal}=request;
+  busy=true; error=false; selected=null;
+  render();
+  try{
+    const moves=game.positions.map(p=>p.move);
+    if(!initial.length) initial=(await post("position",[],signal)).legal;
+    while(!finished() && (move || !humanTurn())){
+      const engine=!humanTurn();
+      let info=null;
+      if(engine){
+        const reply=await post("engine-move",moves,signal);
+        move=reply.uci;
+        info=reply.info;
+      }
+      moves.push(move);
+      const result=await post("position",moves,signal);
+      if(signal.aborted) return;
+      const follow=cursor===end();
+      game.positions.push({...result,move,info});
+      if(follow) cursor=end();
+      write("current",game);
+      move=null;
+      tone();
+      render();
+    }
+  }catch(e){
+    if(!signal.aborted){error=true;console.error(e)}
+  }finally{
+    if(!signal.aborted){busy=false;render()}
+  }
+}
+
+function result(g){
+  if(g.resigned) return "You resigned";
+  const last=g.positions.at(-1);
+  if(!last || last.result==="*") return "In progress";
+  if(last.result==="1/2-1/2") return "Draw";
+  return (last.result==="1-0")===(g.side==="w")?"You won":"Engine won";
+}
+function player(side){
+  const you=side===game.side;
+  const active=cursor%2===(side==="w"?0:1) && !finished();
+  return `<span class="avatar ${you?"":"bot"}">${icon(you?"user":"bot")}</span>
+    ${you?"You":"Evergreen"} <span class="badge">${you?(side==="w"?"White":"Black"):"Depth "+game.depth}</span>
+    ${active?'<i class="turn"></i>':""}<div class="spacer"></div><span class="clock" title="Unlimited time">${icon("infinity")}</span>`;
+}
+function drawBoard(){
+  const pos=position(), map=squares(pos.fen);
+  const names={p:"pawn",n:"knight",r:"rook",b:"bishop",k:"king",q:"queen"};
+  let html="";
+  for(let i=0;i<64;i++){
+    const j=flipped?63-i:i, file="abcdefgh"[j%8], rank=8-Math.floor(j/8);
+    const sq=file+rank,p=map[sq];
+    const classes=["square"];
+    if((j%8+rank)%2) classes.push("dark");
+    if(pos.move?.includes(sq)) classes.push("moved");
+    if(selected===sq) classes.push("selected");
+    if(pos.check && p===(cursor%2?"k":"K")) classes.push("check");
+    if(selected && prefs.hints && pos.legal.some(m=>m.startsWith(selected+sq))) classes.push(p?"capture":"target");
+    const label=p?(white(p)?"White ":"Black ")+names[p.toLowerCase()]:"empty";
+    html+=`<button class="${classes.join(" ")}" data-square="${sq}" aria-label="${sq} ${label}">
+      ${prefs.labels && !(i%8)?'<span class="rank">'+rank+'</span>':""}
+      ${prefs.labels && i>=56?'<span class="file">'+file+'</span>':""}
+      ${p?piece(p):""}</button>`;
+  }
+  $("board").innerHTML=html;
+}
+function renderPanel(){
+  const panel=$("panel");
+  $("statsTab").classList.toggle("active",stats);
+  $("movesTab").classList.toggle("active",!stats);
+  if(stats){
+    const info=game.positions.slice(0,cursor).reverse().find(p=>p.info)?.info;
+    const rows=[["Search depth",game.depth],["Playing as",game.side==="w"?"Black":"White"]];
+    if(info?.depth) rows.push(["Depth reached",info.depth],["White evaluation",Math.abs(info.eval_cp)>99000?"Mate":(info.eval_cp/100).toFixed(2)],["Nodes",(info.nodes+info.qnodes).toLocaleString()],["Search time",info.time_ms+" ms"]);
+    else rows.push(["Last search",info?"Book / tablebase":"No engine move"]);
+    panel.innerHTML=rows.map(([key,v])=>`<div class="stat">${key}<b>${v}</b></div>`).join("");
+  }else if(!end()){
+    panel.innerHTML=`<div class="empty">${icon("castle")}<strong>No moves yet</strong>${humanTurn()?"Make your first move to begin.":"Waiting for the opening move."}</div>`;
+  }else{
+    let html="";
+    game.positions.forEach((p,i)=>{
+      if(i%2===0) html+='<div class="row"><span>'+(1+i/2)+'.</span>';
+      html+=`<button data-ply="${i+1}" class="${cursor===i+1?"active":""}">${p.san}</button>`;
+      if(i%2 || i+1===end()) html+="</div>";
+    });
+    panel.innerHTML=html;
+    const active=panel.querySelector(".active");
+    if(active) panel.scrollTop=active.offsetTop-panel.offsetTop-panel.clientHeight/2;
+    else panel.scrollTop=0;
+  }
+  if(error){
+    panel.innerHTML='<div class="empty">Connection interrupted<button id="retry">Retry</button></div>';
+    $("retry").onclick=()=>advance();
+  }
+}
+function render(){
+  $("top").innerHTML=player(flipped?"w":"b");
+  $("bottom").innerHTML=player(flipped?"b":"w");
+  $("status").textContent=cursor!==end()?"Reviewing":error?"Offline":finished()?result(game):
+    !humanTurn()?"Thinking…":latest()?.check?"In check":"Your move";
+  $("first").disabled=$("previous").disabled=!cursor;
+  $("next").disabled=$("last").disabled=cursor===end();
+  $("undo").disabled=game.resigned || end()<(game.side==="w"?1:2);
+  $("resign").disabled=!!finished() || !end();
+  $("sound").innerHTML=icon(prefs.sound?"sound":"mute");
+  $("sound").setAttribute("aria-pressed",prefs.sound);
+  drawBoard();renderPanel();
+}
+function choose(sq){
+  if(busy || !humanTurn() || finished() || cursor!==end()) return;
+  const legal=position().legal;
+  const moves=legal.filter(m=>m.startsWith(selected+sq));
+  if(moves.length===1) return advance(moves[0]);
+  if(moves.length){
+    modal("Promote pawn",'<div class="choices">'+moves.map(m=>`<button aria-label="Promote to ${m[4]}" data-promote="${m}">${piece(game.side==="w"?m[4].toUpperCase():m[4])}</button>`).join("")+"</div>");
+    $("content").querySelectorAll("button").forEach(b=>b.onclick=()=>{dialog.close();advance(b.dataset.promote)});
+    return;
+  }
+  selected=selected!==sq && legal.some(m=>m.startsWith(sq))?sq:null;
+  drawBoard();
+}
+const board=$("board");
+let drag=null;
+board.onpointerdown=e=>{
+  const cell=e.target.closest("[data-square]");
+  if(!cell || e.button!==0 || busy || !humanTurn() || finished() || cursor!==end()) return;
+  const sq=cell.dataset.square;
+  if(!position().legal.some(m=>m.startsWith(sq))) return;
+  drag={sq,x:e.clientX,y:e.clientY};
+  board.setPointerCapture(e.pointerId);
+};
+board.onpointermove=e=>{
+  if(!drag) return;
+  const x=e.clientX-drag.x,y=e.clientY-drag.y;
+  if(!drag.el && Math.hypot(x,y)>5){
+    selected=drag.sq;drawBoard();
+    drag.el=board.querySelector(`[data-square="${selected}"] .piece`);
+    drag.el.style.zIndex=5;
+  }
+  if(drag.el) drag.el.style.transform=`translate(${x}px,${y}px)`;
+};
+board.onpointercancel=()=>{drag=null;drawBoard()};
+board.onpointerup=e=>{
+  if(e.button!==0) return;
+  const dest=document.elementFromPoint(e.clientX,e.clientY)?.closest("[data-square]");
+  if(drag?.el) drawBoard();
+  drag=null;
+  if(dest) choose(dest.dataset.square);
+};
+board.onclick=e=>{if(!e.detail && e.target.dataset.square) choose(e.target.dataset.square)};
+function view(i){
+  cursor=Math.min(end(),Math.max(0,i));selected=null;render();
+}
+$("panel").onclick=e=>{if(e.target.dataset.ply) view(Number(e.target.dataset.ply))};
+$("first").onclick=()=>view(0);
+$("previous").onclick=()=>view(cursor-1);
+$("next").onclick=()=>view(cursor+1);
+$("last").onclick=$("play").onclick=()=>view(end());
+document.onkeydown=e=>{
+  if(dialog.open) return;
+  if(e.key==="ArrowLeft") view(cursor-1);
+  if(e.key==="ArrowRight") view(cursor+1);
+};
+$("flip").onclick=()=>{flipped=!flipped;view(cursor)};
+$("statsTab").onclick=()=>{stats=true;renderPanel()};
+$("movesTab").onclick=()=>{stats=false;renderPanel()};
+$("undo").onclick=()=>{
+  request?.abort();
+  game.positions.splice(end()-(humanTurn()?2:1));
+  write("current",game);
+  cursor=end(); advance();
+};
+$("resign").onclick=()=>{
+  modal("Resign this game?",'<button id="confirm" class="primary">Resign</button>');
+  $("confirm").onclick=()=>{
+    request?.abort();busy=false;error=false;game.resigned=true;
+    write("current",game);dialog.close();view(end());
+  };
+};
+
+function switchGame(next){
+  const saved=read("games",[]).filter(g=>g.date!==next.date);
+  if(end()) saved.unshift(game);
+  write("games",saved.slice(0,12));
+  game=next;
+  write("current",game);
+  cursor=end(); flipped=game.side==="b"; stats=false;
+  dialog.close(); advance();
+}
+$("new").onclick=()=>{
+  modal("New game",`
+    <label>Play as<select id="side"><option value="w">White</option><option value="b">Black</option><option value="random">Random</option></select></label>
+    <label>Engine depth<select id="depth">${[1,2,3,4,5,6].map(n=>`<option>${n}</option>`).join("")}</select></label>
+    <div>Higher depths take longer. Your current game will be saved on this device.</div>
+    <button class="primary" id="start">Start game</button>`);
+  $("depth").value=game.depth;
+  $("side").value=game.side;
+  $("start").onclick=()=>{
+    let side=$("side").value;
+    if(side==="random") side=Math.random()<.5?"b":"w";
+    switchGame(fresh(side,Number($("depth").value)));
+  };
+};
+$("games").onclick=()=>{
+  const saved=read("games",[]);
+  modal("Saved games",saved.length?saved.map((g,i)=>`<button class="saved" data-game="${i}">${new Date(g.date).toLocaleDateString()} · ${Math.ceil(g.positions.length/2)} moves <b>${result(g)}</b></button>`).join(""):"Start a new game to save your current one here. Your last 12 games stay on this device.");
+  $("content").querySelectorAll("button").forEach(b=>b.onclick=()=>switchGame(saved[b.dataset.game]));
+};
+function applySettings(){
+  const themes={forest:["#f2e8cd","#799583"],slate:["#e2e6ed","#788ca6"],walnut:["#f6dfbf","#ae7857"]};
+  const [light,dark]=themes[prefs.theme];
+  board.style.setProperty("--light",light);
+  board.style.setProperty("--dark",dark);
+  write("settings",prefs);
+  render();
+}
+$("settings").onclick=()=>{
+  modal("Board settings",`<label>Board theme<select id="theme"><option value="forest">Forest</option><option value="slate">Slate</option><option value="walnut">Walnut</option></select></label>
+  <label>Coordinates<input type="checkbox" id="labels"></label>
+  <label>Legal moves<input type="checkbox" id="hints"></label>`);
+  $("theme").value=prefs.theme;
+  $("theme").onchange=e=>{prefs.theme=e.target.value;applySettings()};
+  for(const key of ["labels","hints"]){
+    $(key).checked=prefs[key];
+    $(key).onchange=e=>{prefs[key]=e.target.checked;applySettings()};
+  }
+};
+$("sound").onclick=()=>{prefs.sound=!prefs.sound;applySettings();tone()};
+applySettings();
+advance();

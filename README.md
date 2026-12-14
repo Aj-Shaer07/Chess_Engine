@@ -1,6 +1,40 @@
-# Chess AI Mini Project
+# Evergreen Chess
 
-Repository: https://github.com/Aj-Shaer07/AI_MINIPROJ.git
+Play the Python engine in your browser on the `lovable-webapp` branch.
+Run these commands from the repository root with Python 3.10 or newer.
+
+```sh
+python -m pip install -r requirements.txt
+python -m uvicorn api:app --host 127.0.0.1 --port 8127
+```
+
+Open [Evergreen Chess](http://127.0.0.1:8127/) and click or drag a piece. Use **New game** to select your side and engine depth. Arrow keys step through moves. **Play** returns to the latest position. Games and preferences are stored in the current browser.
+
+FastAPI serves the website from `web/` without a frontend build. The [API docs](http://127.0.0.1:8127/docs) describe the legal position and engine move endpoints. Run from the repository root so the engine can find the Syzygy files.
+
+## Engine comparison
+
+Run the tests and a fresh match from the repository root with Python, python-chess and Git installed.
+
+```bash
+python -m unittest
+python match.py --ms 500 --workers 4 --output rematch.pgn
+```
+
+The output filename must be unused. The runner loads the original engine from Git commit `f44ab09115b9ee00f5ab7b9a2d1f6f8fc3f6247e` into a temporary package. Both engines use iterative deepening directly, bypassing the opening book and root tablebase. Each plays both colors from 12 fixed openings. The transposition tables are cleared between games.
+
+The runner checks wall time at search nodes and uses the last completed iteration. If none yields a move, it uses a legal cached move or the first legal move. Games are drawn on threefold repetition, 100 reversible half-moves or 200 plies after the opening. Timing and machine load can change results.
+
+| Budget per move | New wins | Draws | Original wins | Mean completed depth, new / original | Fallbacks, new / original |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [150 ms](match-150.pgn), 10 workers | 24 | 0 | 0 | 2.46 / 1.73 | 2 / 59 |
+| [500 ms](match-500.pgn), 12 workers | 23 | 1 | 0 | 3.85 / 3.10 | 0 / 6 |
+
+All wins ended in checkmate. The draw was by repetition. These games measure the combined search and evaluation changes at short time controls. They do not establish an Elo rating or isolate the effect of evaluation alone.
+
+## Other branches and clients
+
+The following project notes cover the earlier web and Flutter branches. For `lovable-webapp`, use the instructions above.
 
 ## Branches
 
@@ -19,8 +53,8 @@ This repository contains a chess AI project with two main delivery paths:
 ### Clone the repository
 
 ```bash
-git clone https://github.com/Aj-Shaer07/AI_MINIPROJ.git
-cd AI_MINIPROJ
+git clone https://github.com/Aj-Shaer07/Chess_Engine.git
+cd Chess_Engine
 ```
 
 ### Check available branches
@@ -254,23 +288,3 @@ flutter build windows
 
 - If Flutter reports missing Android licenses, run `flutter doctor --android-licenses`.
 - If the web branch uses a backend and frontend split, start both services before opening the app.
-
-## Engine comparison
-
-Run the tests and a fresh match from the repository root with Python, python-chess and Git installed.
-
-```bash
-python -m unittest
-python match.py --ms 500 --workers 4 --output rematch.pgn
-```
-
-The output filename must be unused. The runner loads the original engine from Git commit `f44ab09115b9ee00f5ab7b9a2d1f6f8fc3f6247e` into a temporary package. Both engines use iterative deepening directly, bypassing the opening book and root tablebase. Each plays both colors from 12 fixed openings. The transposition tables are cleared between games.
-
-The runner checks wall time at search nodes and uses the last completed iteration. If none yields a move, it uses a legal cached move or the first legal move. Games are drawn on threefold repetition, 100 reversible half-moves or 200 plies after the opening. Timing and machine load can change results.
-
-| Budget per move | New wins | Draws | Original wins | Mean completed depth, new / original | Fallbacks, new / original |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| [150 ms](match-150.pgn), 10 workers | 24 | 0 | 0 | 2.46 / 1.73 | 2 / 59 |
-| [500 ms](match-500.pgn), 12 workers | 23 | 1 | 0 | 3.85 / 3.10 | 0 / 6 |
-
-All wins ended in checkmate. The draw was by repetition. These games measure the combined search and evaluation changes at short time controls. They do not establish an Elo rating or isolate the effect of evaluation alone.
