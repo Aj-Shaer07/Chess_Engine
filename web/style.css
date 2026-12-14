@@ -35,6 +35,9 @@ main{display:grid;grid-template-columns:var(--side) clamp(320px,31vw,402px);gap:
 .avatar.bot{color:var(--accent);background:#493729}
 .avatar svg{width:26px;height:26px}
 .badge{font-weight:500;background:#ffffff0d;color:#c3cec7;font-size:12px;padding:4px 8px;border-radius:6px}
+#liveDepth{font-size:14px;font-weight:600;color:var(--accent);background:#302b23;border:1px solid #ffb47357;padding:6px 8px}
+#liveDepth:hover,#liveDepth:focus-visible{border-color:var(--accent)}
+@media(max-width:370px){.clock{padding:5px 8px}#liveDepth{padding:5px 3px}}
 .turn{background:var(--accent);border-radius:50%;width:8px;height:8px;box-shadow:0 0 10px #ffb47375}
 .clock{color:#d2dbd5;background:#ffffff0c;border-radius:8px;padding:6px 18px}
 .clock svg{width:25px;height:22px}

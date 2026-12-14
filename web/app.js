@@ -132,11 +132,17 @@ function result(g){
   if(last.result==="1/2-1/2") return "Draw";
   return (last.result==="1-0")===(g.side==="w")?"You won":"Engine won";
 }
+function depthOptions(prefix=""){
+  return [1,2,3,4,5,6].map(n=>
+    `<option value="${n}" ${n===game.depth?"selected":""}>${prefix}${n}</option>`
+  ).join("");
+}
 function player(side){
   const you=side===game.side;
   const active=cursor%2===(side==="w"?0:1) && !finished();
   return `<span class="avatar ${you?"":"bot"}">${icon(you?"user":"bot")}</span>
-    ${you?"You":"Evergreen"} <span class="badge">${you?(side==="w"?"White":"Black"):"Depth "+game.depth}</span>
+    ${you ? `You <span class="badge">${side==="w"?"White":"Black"}</span>`
+          : `Evergreen <select id="liveDepth" aria-label="Engine depth" title="Depth for the next search. Higher levels take longer.">${depthOptions("Depth ")}</select>`}
     ${active?'<i class="turn"></i>':""}<div class="spacer"></div><span class="clock" title="Unlimited time">${icon("infinity")}</span>`;
 }
 function drawBoard(){
@@ -166,7 +172,7 @@ function renderPanel(){
   $("movesTab").classList.toggle("active",!stats);
   if(stats){
     const info=game.positions.slice(0,cursor).reverse().find(p=>p.info)?.info;
-    const rows=[["Search depth",game.depth],["Playing as",game.side==="w"?"Black":"White"]];
+    const rows=[["Next search depth",game.depth],["Playing as",game.side==="w"?"Black":"White"]];
     if(info?.depth) rows.push(["Depth reached",info.depth],["White evaluation",Math.abs(info.eval_cp)>99000?"Mate":(info.eval_cp/100).toFixed(2)],["Nodes",(info.nodes+info.qnodes).toLocaleString()],["Search time",info.time_ms+" ms"]);
     else rows.push(["Last search",info?"Book / tablebase":"No engine move"]);
     panel.innerHTML=rows.map(([key,v])=>`<div class="stat">${key}<b>${v}</b></div>`).join("");
@@ -192,6 +198,11 @@ function renderPanel(){
 function render(){
   $("top").innerHTML=player(flipped?"w":"b");
   $("bottom").innerHTML=player(flipped?"b":"w");
+  $("liveDepth").onchange=e=>{
+    game.depth=Number(e.target.value);
+    write("current",game);
+    renderPanel();
+  };
   $("status").textContent=cursor!==end()?"Reviewing":error?"Offline":finished()?result(game):
     !humanTurn()?"Thinking…":latest()?.check?"In check":"Your move";
   $("first").disabled=$("previous").disabled=!cursor;
@@ -286,10 +297,9 @@ function switchGame(next){
 $("new").onclick=()=>{
   modal("New game",`
     <label>Play as<select id="side"><option value="w">White</option><option value="b">Black</option><option value="random">Random</option></select></label>
-    <label>Engine depth<select id="depth">${[1,2,3,4,5,6].map(n=>`<option>${n}</option>`).join("")}</select></label>
+    <label>Engine depth<select id="depth">${depthOptions()}</select></label>
     <div>Higher depths take longer. Your current game will be saved on this device.</div>
     <button class="primary" id="start">Start game</button>`);
-  $("depth").value=game.depth;
   $("side").value=game.side;
   $("start").onclick=()=>{
     let side=$("side").value;

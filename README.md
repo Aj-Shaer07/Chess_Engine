@@ -8,7 +8,7 @@ python -m pip install -r requirements.txt
 python -m uvicorn api:app --host 127.0.0.1 --port 8127
 ```
 
-Open [Evergreen Chess](http://127.0.0.1:8127/) and click or drag a piece. Use **New game** to select your side and engine depth. Arrow keys step through moves. **Play** returns to the latest position. Games and preferences are stored in the current browser.
+Open [Evergreen Chess](http://127.0.0.1:8127/) and click or drag a piece. Use the **Depth** dropdown beside Evergreen to change the next search from 1 to 6 without resetting the board. Higher values take longer. Opening book and tablebase moves bypass search. Use **New game** to select your side and starting depth. Arrow keys step through moves. **Play** returns to the latest position. Games and preferences are stored in the current browser.
 
 FastAPI serves the website from `web/` without a frontend build. The [API docs](http://127.0.0.1:8127/docs) describe the legal position and engine move endpoints. Run from the repository root so the engine can find the Syzygy files.
 
