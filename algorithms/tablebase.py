@@ -1,17 +1,21 @@
-import chess
-import chess.syzygy
+"""Syzygy endgame play for the bundled three- and four-piece tables."""
+from pathlib import Path
 from typing import Optional
 
-# Possible locations (adjust if you downloaded elsewhere)
-TB_PATHS = ["data/syzygy/3-4-5", "data/syzygy", "data/syzygy/regular", "data/syzygy/3-4"]
+import chess
+import chess.syzygy
 
-_tablebase = None
-for p in TB_PATHS:
-    try:
-        _tablebase = chess.syzygy.open_tablebase(p)
-        break
-    except Exception:
-        _tablebase = None
+
+def _load_tables():
+    root = Path(__file__).resolve().parents[1] / "data" / "syzygy"
+    tables = chess.syzygy.Tablebase()
+    for folder in (root / "3-4-5", root, root / "regular", root / "3-4"):
+        if folder.is_dir():
+            tables.add_directory(str(folder))
+    return tables if tables.wdl else None
+
+
+_tablebase = _load_tables()
 
 
 def is_tablebase_loaded() -> bool:
@@ -19,62 +23,53 @@ def is_tablebase_loaded() -> bool:
 
 
 def probe_wdl(board: chess.Board) -> Optional[int]:
-    """Return WDL (2,1,0,-1,-2) or None if not available."""
-    if _tablebase is None:
+    if _tablebase is None or board.castling_rights or chess.popcount(board.occupied) > 4:
         return None
-    try:
-        return _tablebase.get_wdl(board, default=None)
-    except Exception:
-        return None
+    return _tablebase.get_wdl(board)
 
 
-def probe_dtz_no_ep(board: chess.Board) -> Optional[int]:
-    if _tablebase is None:
-        return None
-    try:
-        return _tablebase.probe_dtz_no_ep(board)
-    except Exception:
-        return None
+def tablebase_move_for_root(board: chess.Board) -> Optional[chess.Move]:
+    """Preserve the outcome, then force progress in wins or delay losses.
 
-
-def tablebase_move_for_root(board: chess.Board):
-    """Return a legal move chosen by tablebase (prefer wins), else None.
-
-    Only consider positions meeting Syzygy preconditions and <= 4 pieces.
+    DTZ is signed for the player to move *after* our move. A winning side
+    wants a child at -2 ahead of one at -18. Captures and pawn moves reset
+    the 50-move clock immediately, regardless of the child's next reset.
     """
-    if _tablebase is None:
-        return None
-    # syzygy requires no castling rights and no en-passant square
-    if board.castling_rights or board.ep_square:
-        return None
-    # respect user requirement: only probe when <= 4 pieces
-    if chess.popcount(board.occupied) > 4:
-        return None
-
-    try:
-        wdl = _tablebase.get_wdl(board, default=None)
-    except Exception:
-        return None
-    if wdl is None:
+    if probe_wdl(board) is None:
         return None
 
     best_move = None
-    best_key = (-999, 9999)
-    for move in board.legal_moves:
+    best_key = None
+    incomplete = False
+    for move in board.generate_legal_moves():
+        zeroing = board.is_zeroing(move)
         board.push(move)
         try:
-            child_wdl = _tablebase.get_wdl(board, default=None)
-            if child_wdl is None:
-                continue
-            try:
-                dtz = _tablebase.probe_dtz_no_ep(board)
-            except Exception:
-                dtz = 9999
-            score = -child_wdl
-            key = (score, -dtz)
-            if key > best_key:
-                best_key = key
-                best_move = move
+            if board.is_checkmate():
+                return move
+            if board.is_game_over() or board.is_repetition(3) or board.halfmove_clock >= 100:
+                key = (0, 0)
+            else:
+                child = probe_wdl(board)
+                if child is None:
+                    incomplete = True
+                    continue
+                outcome = -child
+                distance = 1
+                if outcome and not zeroing:
+                    dtz = _tablebase.get_dtz(board)
+                    if dtz is None:
+                        incomplete = True
+                        continue
+                    distance += abs(dtz)
+                    if board.halfmove_clock + abs(dtz) > 100:
+                        # The defender can claim a draw before the next reset.
+                        outcome = 1 if outcome > 0 else -1
+                key = (outcome, -distance if outcome > 0 else distance)
+            if best_key is None or key > best_key:
+                best_key, best_move = key, move
         finally:
             board.pop()
-    return best_move
+
+    # Partial data must never force a loss by excluding an unknown move.
+    return None if incomplete else best_move
