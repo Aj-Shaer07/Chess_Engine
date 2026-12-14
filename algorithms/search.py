@@ -141,7 +141,8 @@ def negamax(board, depth, alpha, beta, ply, check_ext_used, stats,
     tt_move = probe_move(board)
 
     # A pass can be an advantage in a sparse ending (zugzwang).
-    sparse = not (board.rooks | board.queens) and chess.popcount(board.occupied) <= 14
+    minors = board.knights | board.bishops
+    sparse = not (board.rooks | board.queens) and chess.popcount(minors) <= 2
 
     # ── Null Move Pruning ──
     # Skip when: in check, at root, low depth, or very few pieces (zugzwang risk)
@@ -189,7 +190,9 @@ def negamax(board, depth, alpha, beta, ply, check_ext_used, stats,
         lever = (pawn_rank == 4 and not is_capture and check_ext_used == 0
                  and chess.BB_PAWN_ATTACKS[not board.turn][move.to_square]
                  & board.pawns & board.occupied_co[board.turn])
-        if ((gives_check and check_ext_used < MAX_CHECK_EXTENSIONS)
+        # Search past the last minor piece trade before judging the pawn race.
+        liquidation = sparse and is_capture and minors and not (board.knights | board.bishops)
+        if (((liquidation or gives_check) and check_ext_used < MAX_CHECK_EXTENSIONS)
                 or lever or (advanced and not move.promotion and check_ext_used < 2)):
             new_depth = depth  # don't reduce depth if extending
             new_ext += 1

@@ -226,6 +226,11 @@ def _pawn_score(color, pawns, enemy):
         if pawns & file & front:
             mg -= 12
             eg -= 21
+            if not neighbours and ((pawns & chess.BB_SQUARES[sq + (8 if color else -8)])
+                                   or enemy & file & front):
+                # Isolated doubled pawns cannot protect one another or
+                # form a passed pawn by exchanging on a neighbouring file.
+                eg -= 50
         elif not enemy & (file | adjacent) & front:
             passed |= chess.BB_SQUARES[sq]
             mg += _PASS_MG[rel >> 3]
@@ -281,7 +286,7 @@ def static_score(board):
         mg += 11 * chess.popcount(chess.BB_KING_ATTACKS[king] & pawns & _FRONT[color][king])
         if chess.popcount(own & board.bishops) >= 2:
             mg += 29
-            eg += 47
+            eg += 24 if chess.popcount(board.pawns) >= 12 else 47
         for sq in chess.scan_forward(passed):
             block = sq + (8 if color else -8)
             rank = (sq ^ flip) >> 3
@@ -329,16 +334,50 @@ def static_score(board):
                 if not board.occupied & (chess.BB_SQUARES[sq + shift] |
                                          chess.BB_SQUARES[sq + 2 * shift]):
                     eg += 12
+            # Reward king penetration into the opposing half.
+            eg += 20 * max(0, (king ^ flip) // 8 - 3)
             # Kings are the only pieces left to attack and defend pawns.
             for sq in chess.scan_forward(pawns):
+                bit = chess.BB_SQUARES[sq]
+                relative = sq ^ flip
+                # A defended pawn can restrict the opposing king even
+                # before it becomes a passer.
+                if attacks & bit:
+                    eg += 10 * max(0, (relative >> 3) - 2)
                 distance = enemy[sq]
-                eg += 4 * (distance - friendly[sq])
+                # Compare arrival times. Do not reward a king that is
+                # equally far from all targets just for being central.
+                margin = distance - friendly[sq]
+                eg += 10 * margin
+                if margin < 0 and not attacks & bit:
+                    eg -= max(0, 5 - distance) * 5
+                    if distance <= 2 and friendly[sq] > 2:
+                        eg -= (3 - distance) * 17
+                if relative >= 32 and not (passed | attacks) & bit:
+                    eg -= max(0, EG_PAWN_TABLE[relative])
                 if (passed & chess.BB_SQUARES[sq] and distance <= 2
                         and _FRONT[color][sq] & chess.BB_SQUARES[target]):
                     eg -= 7 * ((sq ^ flip) >> 3)
             total += sign * eg * TOTAL_PHASE
             continue
 
+        if phase <= 4 and not (board.rooks | board.queens | board.knights):
+            # Weak pawns fixed on a hostile bishop's color can be attacked
+            # even if the bishop cannot reach them immediately.
+            bishops = board.bishops & board.occupied_co[not color]
+            weak = pawns & ~attacks
+            for complex_mask in (chess.BB_LIGHT_SQUARES, chess.BB_DARK_SQUARES):
+                if bishops & complex_mask:
+                    eg -= 13 * chess.popcount(weak & complex_mask)
+            for sq in chess.scan_forward(weak):
+                if enemy[sq] < friendly[sq]:
+                    eg -= max(0, 4 - enemy[sq]) * 5
+            # In bishop endings, value keeping pawns and protecting them
+            # across the halfway line. Passers already have a separate bonus.
+            advanced = _FRONT[color][chess.A4 if color else chess.A5]
+            eg += 20 * chess.popcount(pawns)
+            eg += 12 * chess.popcount(pawns & attacks & advanced)
+            eg -= 10 * chess.popcount(weak & advanced & ~passed)
         pressure = chess.popcount(attacks & zone)
         for pt, mask in ((chess.KNIGHT, board.knights), (chess.BISHOP, board.bishops),
                          (chess.ROOK, board.rooks), (chess.QUEEN, board.queens)):
@@ -352,7 +391,7 @@ def static_score(board):
                 if pt == chess.BISHOP and phase <= 6:
                     same = (chess.BB_LIGHT_SQUARES if chess.BB_SQUARES[sq] & chess.BB_LIGHT_SQUARES
                             else chess.BB_DARK_SQUARES)
-                    eg -= 6 * chess.popcount(pawns & same)
+                    eg -= (10 if not board.knights else 6) * chess.popcount(pawns & same)
                 elif pt == chess.KNIGHT and phase <= 6:
                     # Stable outposts and blockades are valuable to a knight.
                     if attacks & chess.BB_SQUARES[sq] and (sq ^ flip) >= 24:

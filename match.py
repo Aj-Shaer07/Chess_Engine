@@ -32,6 +32,7 @@ OPENINGS = [
 # Before the pawn and minor-piece endgame changes. The first position
 # is the missed breakthrough. The remaining positions are separate tests.
 ENDGAME_BASE = "b32fc16134ad0e142dc75e1b552651e777dc0665"
+DEFENSE_BASE = "aaf98bd767114b890725516e5ce395edaaf13f73"
 ENDGAMES = [
     "3B4/6pp/1pk2p2/3n1P2/p2K2P1/P7/7P/8 b - - 3 46",
     "8/ppp5/8/PPP5/8/7k/8/6K1 w - - 0 1",
@@ -56,6 +57,9 @@ def snapshot(folder, revision=BASE):
     # Give the old code a private package so its TT and evaluation stay isolated.
     package = Path(folder) / "original"
     package.mkdir()
+    # Reuse the shared root table data when testing a revision that
+    # probes it during search. Both revisions have the same Syzygy code.
+    (package / "tablebase.py").write_text("from algorithms.tablebase import probe_wdl")
     for name in ("__init__", "evaluation", "move_generation", "move_ordering",
                  "search", "transposition"):
         source = subprocess.check_output(
@@ -99,7 +103,7 @@ def timed_move(engine, board, seconds):
 
 
 def play(job):
-    index, ms, endings = job
+    index, ms, endings, revision = job
     from original import search as baseline, transposition as old_tt
     transposition.clear()
     old_tt.clear()
@@ -131,7 +135,7 @@ def play(job):
     game = chess.pgn.Game.from_board(board)
     game.headers.update(Event="Engine comparison", Round=str(index + 1),
                         White=names[new_white], Black=names[not new_white],
-                        Result=result, Termination=reason, MoveTimeMs=str(ms), Baseline=ENDGAME_BASE if endings else BASE)
+                        Result=result, Termination=reason, MoveTimeMs=str(ms), Baseline=revision)
     points = 0.5 if not outcome or outcome.winner is None else int(outcome.winner == new_white)
     return points, str(game), depths, reason
 
@@ -140,6 +144,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--endgames", action="store_true",
                         help="Compare paired endings with the pre-endgame revision")
+    parser.add_argument("--defense", action="store_true",
+                        help="Run paired endings against the previous endgame update")
     parser.add_argument("--ms", type=int, default=150)
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--output", default="match.pgn")
@@ -149,10 +155,12 @@ def main():
     results = []
     depths = [[], []]
     with tempfile.TemporaryDirectory() as folder:
-        snapshot(folder, ENDGAME_BASE if args.endgames else BASE)
+        endings = args.endgames or args.defense
+        revision = DEFENSE_BASE if args.defense else ENDGAME_BASE if endings else BASE
+        snapshot(folder, revision)
         sys.path.insert(0, folder)
-        starts = ENDGAMES if args.endgames else OPENINGS
-        jobs = [(i, args.ms, args.endgames) for i in range(2 * len(starts))]
+        starts = ENDGAMES if endings else OPENINGS
+        jobs = [(i, args.ms, endings, revision) for i in range(2 * len(starts))]
         with ProcessPoolExecutor(args.workers) as pool, open(args.output, "x", encoding="utf8") as out:
             for score, game, samples, reason in pool.map(play, jobs):
                 print(game, file=out, end="\n\n", flush=True)

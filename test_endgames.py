@@ -89,3 +89,37 @@ class ConversionTests(unittest.TestCase):
         self.assertTrue(board.is_valid())
         board.push_san("Nxc4")
         self.assertEqual(search.quiescence(board, -100000, 100000, 1, search.SearchStats()), 0)
+
+class DefensiveEndgameTests(unittest.TestCase):
+    # From the game that ended 51.Qaa8#. Start each search cold so that
+    # deeper transposition entries cannot mask a shallow regression.
+    def check_choices(self, fen, choices, depths=(4, 6)):
+        from algorithms.transposition import clear
+        board = chess.Board(fen)
+        for depth in depths:
+            with self.subTest(fen=fen, depth=depth):
+                clear()
+                move, _ = search.search_with_info(board, depth, not board.turn)
+                self.assertIn(board.san(move), choices)
+
+    def test_keep_queenside_intact(self):
+        self.check_choices("2kR4/pp2bp2/2n1p1p1/2p1P2p/5P2/2P1BB2/PPK2P1P/8 b - - 0 19",
+                           {"Nxd8"})
+
+    def test_defend_before_pushing(self):
+        self.check_choices("8/p3bp2/1kp1p1p1/2p1P2p/1PK2P2/2P1B3/P4P1P/8 b - - 0 23",
+                           {"Bf8", "a6"})
+
+    def test_avoid_losing_liquidation(self):
+        self.check_choices("8/p3bp2/1kp1p1p1/2p1P3/PPK2P1p/2P1B3/5P1P/8 b - - 0 24",
+                           {"Kb7", "Ka6", "Bd8"})
+
+    def test_exploit_intermediate_check(self):
+        self.check_choices("8/4bp2/1kp1p1p1/p1p1P3/PPK2P1p/2P1B3/5P1P/8 w - - 0 25",
+                           {"Bxc5+"}, depths=(4,))
+
+    def test_infiltration_beats_pawn_grab(self):
+        from algorithms.evaluation import static_score
+        board = chess.Board("8/5p2/2p1p1p1/2K1P3/k4P1p/2P5/5P1P/8 w - - 0 28")
+        self.assertEqual(static_score(board), -static_score(board.mirror()))
+        self.check_choices(board.fen(), {"Kxc6", "Kd6"}, depths=(4,))

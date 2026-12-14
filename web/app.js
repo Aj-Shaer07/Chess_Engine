@@ -370,6 +370,7 @@ $("sound").onclick=()=>{prefs.sound=!prefs.sound;applySettings();tone()};
 const presets={
   start,
   empty:"8/8/8/8/8/8/8/8 w - - 0 1",
+  defense:"8/p3bp2/1kp1p1p1/2p1P2p/1PK2P2/2P1B3/P4P1P/8 b - - 0 23",
   breakthrough:"3B4/6pp/1pk2p2/3n1P2/p2K2P1/P7/7P/8 b - - 3 46",
   mate:"8/8/8/4qk1K/7P/8/8/8 b - - 0 65",
   queen:"8/2k4q/8/3K4/8/8/8/8 b - - 1 90",
@@ -491,7 +492,7 @@ board.oncontextmenu=e=>{
 $("preset").onchange=e=>{
   const key=e.target.value;
   if(key==="custom") return;
-  if(["breakthrough","mate","queen","rook"].includes(key)) $("studySide").value=key==="rook"?"b":"w";
+  if(["defense","breakthrough","mate","queen","rook"].includes(key)) $("studySide").value=key==="rook"?"b":"w";
   loadDraft(key==="current"?playSession.fen:presets[key],key);
 };
 $("turn").onchange=()=>{counters[0]="-";updateDraft()};

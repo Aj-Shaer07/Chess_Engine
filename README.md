@@ -18,6 +18,19 @@ Open [Analysis](http://127.0.0.1:8127/#analysis) to experiment without changing 
 
 Set **To move**, **Play as**, depth and castling rights. Choose opposite colors for the first two settings to have Evergreen move first. Click **Play position**. Use **Edit position** to branch from a reviewed move, or **Restart** to replay the setup. The analysis session stays in memory until the page reloads.
 
+## Defensive endgames
+
+Select **Bishop defense** in Analysis for Black after 23.b4. Regression tests also cover the recapture on move 19, the pawn exchange on move 24 and the intermediate check that follows. Run `python -m unittest` to check both this game and the earlier pawn breakthrough.
+
+Each comparison used the same 16 positions, both colors, 350 ms per searched move, ten workers and identical four-piece tables.
+
+| Opponent | Wins | Draws | Losses | Mean depth, new / opponent | Match option |
+| --- | ---: | ---: | ---: | ---: | --- |
+| [aaf98bd](defense-350.pgn) | 15 | 8 | 9 | 4.96 / 5.20 | `--defense` |
+| [b32fc16](defense-vs-older.pgn) | 14 | 8 | 10 | 5.11 / 5.83 | `--endgames` |
+
+Repeat the first comparison with `python match.py --defense --ms 350 --workers 10 --output defense-rematch.pgn`. These are small, targeted tests. Timing depends on machine load and the updated search can take longer at fixed depth.
+
 ## Endgame benchmark
 
 Select **Pawn breakthrough** in Analysis to test Black after 46.Kd4. With depth 4, the engine found 46...b5 and played 47...b4 against 47.Ba5 in a replay with the preceding moves.

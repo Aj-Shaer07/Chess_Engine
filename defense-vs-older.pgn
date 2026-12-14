@@ -1,0 +1,479 @@
+[Event "Engine comparison"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "1"]
+[White "New"]
+[Black "Original"]
+[Result "1-0"]
+[FEN "3B4/6pp/1pk2p2/3n1P2/p2K2P1/P7/7P/8 b - - 3 46"]
+[SetUp "1"]
+[Termination "CHECKMATE"]
+[MoveTimeMs "350"]
+[Baseline "b32fc16134ad0e142dc75e1b552651e777dc0665"]
+
+46... Kd6 47. Kc4 Ke5 48. h3 h5 49. Kb5 hxg4 50. hxg4 Kf4 51. Kc6 Ne3 52. Bxb6 Nxg4 53. Kb5 Nh6 54. Kxa4 Nxf5 55. Kb5 g5 56. a4 g4 57. a5 g3 58. a6 g2 59. a7 Ne3 60. Bxe3+ Kxe3 61. a8=Q Kf2 62. Qa7+ Kf3 63. Qb7+ Kg3 64. Qg7+ Kh2 65. Qc7+ Kh3 66. Qh7+ Kg3 67. Qg6+ Kh2 68. Qh6+ Kg3 69. Qe3+ Kh2 70. Qf4+ Kh3 71. Qf2 Kh2 72. Qh4+ Kg1 73. Qxf6 Kh2 74. Qh4+ Kg1 75. Kc4 Kf1 76. Qh3 Kf2 77. Qh2 Kf3 78. Kd5 Kf2 79. Ke4 Kf1 80. Kf3 Ke1 81. Kxg2 Kd2 82. Qb8 Kd3 83. Qb4 Kc2 84. Kg3 Kd3 85. Kf3 Kc2 86. Ke3 Kc1 87. Kd3 Kd1 88. Qd2# 1-0
+
+[Event "Engine comparison"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "2"]
+[White "Original"]
+[Black "New"]
+[Result "0-1"]
+[FEN "3B4/6pp/1pk2p2/3n1P2/p2K2P1/P7/7P/8 b - - 3 46"]
+[SetUp "1"]
+[Termination "CHECKMATE"]
+[MoveTimeMs "350"]
+[Baseline "b32fc16134ad0e142dc75e1b552651e777dc0665"]
+
+46... b5 47. Ba5 g6 48. fxg6 hxg6 49. h4 Kd6 50. h5 gxh5 51. gxh5 f5 52. h6 Nf6 53. Bb4+ Ke6 54. Bd2 Kf7 55. Bf4 Ne4 56. Ke5 Kg6 57. Be3 Nf6 58. Ke6 Nh5 59. h7 Kxh7 60. Kxf5 Ng3+ 61. Kf6 Ne2 62. Bc5 Nf4 63. Bd4 Kg8 64. Be5 Nd5+ 65. Ke6 Ne3 66. Kd7 Nc4 67. Bd4 Nxa3 68. Kc6 b4 69. Bc5 Nc2 70. Kb5 b3 71. Kxa4 b2 72. Kb5 b1=Q+ 73. Ka5 Nd4 74. Bxd4 Kf7 75. Bc3 Qb3 76. Bb4 Ke6 77. Bf8 Kd7 78. Bc5 Kc6 79. Bb4 Qa2+ 80. Ba3 Qxa3# 0-1
+
+[Event "Engine comparison"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "3"]
+[White "New"]
+[Black "Original"]
+[Result "1-0"]
+[FEN "8/ppp5/8/PPP5/8/7k/8/6K1 w - - 0 1"]
+[SetUp "1"]
+[Termination "CHECKMATE"]
+[MoveTimeMs "350"]
+[Baseline "b32fc16134ad0e142dc75e1b552651e777dc0665"]
+
+1. b6 cxb6 2. a6 bxa6 3. c6 Kg3 4. c7 a5 5. c8=Q a4 6. Qc3+ Kf4 7. Qb4+ Kf3 8. Qxa4 a5 9. Qc6+ Kg3 10. Qxb6 Kh4 11. Qxa5 Kg4 12. Qe5 Kh4 13. Qg7 Kh5 14. Kf2 Kh4 15. Qg6 Kh3 16. Qh5# 1-0
+
+[Event "Engine comparison"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "4"]
+[White "Original"]
+[Black "New"]
+[Result "0-1"]
+[FEN "8/ppp5/8/PPP5/8/7k/8/6K1 w - - 0 1"]
+[SetUp "1"]
+[Termination "CHECKMATE"]
+[MoveTimeMs "350"]
+[Baseline "b32fc16134ad0e142dc75e1b552651e777dc0665"]
+
+1. c6 bxc6 2. bxc6 Kg3 3. Kf1 Kf3 4. a6 Ke4 5. Ke2 Kd5 6. Ke3 Kxc6 7. Ke4 Kb6 8. Kd5 Kxa6 9. Kc6 Ka5 10. Kd7 c6 11. Ke8 a6 12. Kf8 c5 13. Kg8 c4 14. Kh8 c3 15. Kg8 c2 16. Kh8 c1=Q 17. Kg8 Kb6 18. Kh8 a5 19. Kg8 a4 20. Kh8 a3 21. Kg8 a2 22. Kh8 a1=Q+ 23. Kg8 Qg7+ 24. Kxg7 Qg5+ 25. Kh8 Kc7 26. Kh7 Kd8 27. Kh8 Ke8 28. Kh7 Kf8 29. Kh8 Qg8# 0-1
+
+[Event "Engine comparison"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "5"]
+[White "New"]
+[Black "Original"]
+[Result "1/2-1/2"]
+[FEN "8/8/4k3/1p4pp/1P2K3/6PP/8/8 w - - 0 1"]
+[SetUp "1"]
+[Termination "threefold"]
+[MoveTimeMs "350"]
+[Baseline "b32fc16134ad0e142dc75e1b552651e777dc0665"]
+
+1. h4 g4 2. Kf4 Kf6 3. Ke4 Ke6 4. Kf4 Kf6 5. Ke4 Ke6 1/2-1/2
+
+[Event "Engine comparison"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "6"]
+[White "Original"]
+[Black "New"]
+[Result "1/2-1/2"]
+[FEN "8/8/4k3/1p4pp/1P2K3/6PP/8/8 w - - 0 1"]
+[SetUp "1"]
+[Termination "threefold"]
+[MoveTimeMs "350"]
+[Baseline "b32fc16134ad0e142dc75e1b552651e777dc0665"]
+
+1. h4 g4 2. Kd4 Kd6 3. Ke4 Ke6 4. Kd4 Kd6 5. Ke4 Ke6 1/2-1/2
+
+[Event "Engine comparison"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "7"]
+[White "New"]
+[Black "Original"]
+[Result "0-1"]
+[FEN "8/5pk1/p5p1/1p1n3p/7P/P2B2P1/1P3P2/4K3 w - - 0 1"]
+[SetUp "1"]
+[Termination "CHECKMATE"]
+[MoveTimeMs "350"]
+[Baseline "b32fc16134ad0e142dc75e1b552651e777dc0665"]
+
+1. Ke2 Kf6 2. Kf3 Ke5 3. Ke2 Kd4 4. Kd2 Nf6 5. f3 Nd5 6. Be2 f5 7. f4 Ne3 8. b3 Nd5 9. a4 Nc3 10. Bd3 Ne4+ 11. Bxe4 fxe4 12. axb5 axb5 13. b4 e3+ 14. Kd1 Kd3 15. Ke1 e2 16. f5 gxf5 17. Kf2 Kd2 18. Kf3 e1=Q 19. Kg2 Kc3 20. Kf3 Qd2 21. g4 fxg4+ 22. Ke4 Qe1+ 23. Kf4 Qxh4 24. Ke3 g3 25. Kf3 Qg4+ 26. Kg2 Kxb4 27. Kf1 g2+ 28. Ke1 g1=Q+ 29. Kd2 Q4d1# 0-1
+
+[Event "Engine comparison"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "8"]
+[White "Original"]
+[Black "New"]
+[Result "1/2-1/2"]
+[FEN "8/5pk1/p5p1/1p1n3p/7P/P2B2P1/1P3P2/4K3 w - - 0 1"]
+[SetUp "1"]
+[Termination "200 ply limit"]
+[MoveTimeMs "350"]
+[Baseline "b32fc16134ad0e142dc75e1b552651e777dc0665"]
+
+1. Be4 Nf6 2. Bf3 a5 3. Kd2 b4 4. Bc6 Ng4 5. Ke2 Kf6 6. axb4 axb4 7. Bd5 Nh6 8. Kd3 Ng4 9. Kc4 Nxf2 10. Kxb4 Nd1 11. b3 Ne3 12. Kc5 Nf5 13. b4 Nxg3 14. b5 Ke7 15. b6 Kd7 16. Bxf7 Ne4+ 17. Kb4 g5 18. b7 Kc7 19. hxg5 Nxg5 20. Bd5 h4 21. Kb5 h3 22. Kc5 Ne6+ 23. Bxe6 Kxb7 24. Bg8 Kc8 25. Bh7 Kd8 26. Bg8 Ke8 27. Bh7 Kf8 28. Bg6 Kg8 29. Be8 Kh8 30. Bf7 Kh7 31. Be8 Kh8 32. Bf7 Kh7 33. Be8 Kg8 34. Bd7 Kh8 35. Be8 Kg8 36. Bd7 Kh8 37. Be8 Kh7 38. Bf7 Kh8 39. Bg6 Kg8 40. Be8 Kf8 41. Bd7 Kg8 42. Bc8 Kh8 43. Bd7 Kg8 44. Bc8 Kh8 45. Bd7 Kh7 46. Bc8 Kg8 47. Bb7 Kh8 48. Bc8 Kg8 49. Bb7 Kh8 50. Bc8 Kh7 51. Bd7 Kg7 52. Be8 Kf8 53. Bd7 Kg7 54. Be8 Kh7 55. Bf7 Kh8 56. Bg6 Kg7 57. Bh5 Kh8 58. Bg4 Kg8 59. Kd6 Kh8 60. Ke7 Kg8 61. Ke8 Kh8 62. Kf8 Kh7 63. Ke8 Kh8 64. Kf8 Kh7 65. Ke8 Kg8 66. Kd8 Kh8 67. Ke8 Kg8 68. Kd8 Kh8 69. Ke8 Kh7 70. Kf8 Kh8 71. Kf7 Kh7 72. Kf8 Kh8 73. Kf7 h2 74. Bf3 Kh7 75. Kf8 Kh8 76. Ke8 Kg8 77. Kd8 Kh8 78. Ke8 Kg8 79. Kd8 Kh8 80. Kc8 Kg8 81. Kb8 Kh8 82. Kc8 Kg8 83. Kb8 Kh8 84. Ka8 Kg8 85. Kb7 Kh8 86. Kb8 Kg8 87. Kc8 Kh8 88. Kd8 Kg8 89. Ke8 Kh8 90. Kf8 Kh7 91. Ke8 Kh8 92. Kf8 Kh7 93. Ke8 Kg7 94. Kd8 Kg8 95. Ke8 Kh7 96. Kf8 Kh8 97. Kf7 Kh7 98. Ke7 Kh8 99. Kd8 Kh7 100. Kc8 Kh8 1/2-1/2
+
+[Event "Engine comparison"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "9"]
+[White "New"]
+[Black "Original"]
+[Result "1-0"]
+[FEN "8/6p1/3k1p1p/p3n3/2B1P3/1P3P2/P5PP/4K3 b - - 0 1"]
+[SetUp "1"]
+[Termination "CHECKMATE"]
+[MoveTimeMs "350"]
+[Baseline "b32fc16134ad0e142dc75e1b552651e777dc0665"]
+
+1... Nxc4 2. bxc4 Kc5 3. Ke2 Kxc4 4. Ke3 a4 5. Kf4 g6 6. g4 a3 7. h4 Kc5 8. h5 gxh5 9. gxh5 Kd4 10. Kf5 Ke3 11. Kxf6 Kd4 12. e5 Kd5 13. e6 Kd6 14. e7 Kd7 15. Kf7 Kd6 16. f4 Kd5 17. f5 Ke4 18. Ke6 Ke3 19. f6 Ke4 20. f7 Kd3 21. f8=Q Kc2 22. Qc8+ Kb1 23. Qc4 Ka1 24. e8=Q Kb1 25. Qg6+ Kb2 26. Qb4+ Kxa2 27. Qgb1# 1-0
+
+[Event "Engine comparison"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "10"]
+[White "Original"]
+[Black "New"]
+[Result "1-0"]
+[FEN "8/6p1/3k1p1p/p3n3/2B1P3/1P3P2/P5PP/4K3 b - - 0 1"]
+[SetUp "1"]
+[Termination "CHECKMATE"]
+[MoveTimeMs "350"]
+[Baseline "b32fc16134ad0e142dc75e1b552651e777dc0665"]
+
+1... Nxc4 2. bxc4 Kc5 3. Ke2 Kxc4 4. h4 Kd4 5. a4 h5 6. Kd2 g6 7. Ke2 g5 8. g3 gxh4 9. gxh4 f5 10. exf5 Ke5 11. f4+ Kf6 12. Kf2 Kxf5 13. Kf3 Kf6 14. Ke4 Ke6 15. f5+ Kf7 16. Ke5 Ke7 17. f6+ Kf7 18. Kf5 Kf8 19. Kg6 Kg8 20. Kxh5 Kf7 21. Kg5 Kg8 22. Kg6 Kh8 23. h5 Kg8 24. f7+ Kf8 25. h6 Ke7 26. h7 Kd8 27. h8=Q+ Kd7 28. Qe8+ Kd6 29. f8=Q+ Kd5 30. Qd8+ Kc4 31. Qfd6 Kb3 32. Qd4 Ka2 33. Qc3 Kb1 34. Qb8+ Ka2 35. Qbb3# 1-0
+
+[Event "Engine comparison"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "11"]
+[White "New"]
+[Black "Original"]
+[Result "1-0"]
+[FEN "8/5k2/2p2pp1/1p5p/1P1N3P/2P2KP1/5P2/3b4 w - - 0 1"]
+[SetUp "1"]
+[Termination "CHECKMATE"]
+[MoveTimeMs "350"]
+[Baseline "b32fc16134ad0e142dc75e1b552651e777dc0665"]
+
+1. Kf4 Bg4 2. Nxc6 Be6 3. Nd8+ Ke7 4. Nxe6 Kxe6 5. Ke4 g5 6. Kd4 Kd6 7. f3 gxh4 8. gxh4 Kc6 9. Ke4 Kd6 10. f4 Ke6 11. f5+ Kd6 12. Kd4 Kc6 13. c4 bxc4 14. Kxc4 Kb6 15. Kd5 Kb5 16. Ke6 Kxb4 17. Kxf6 Kc5 18. Kg6 Kd5 19. Kxh5 Ke5 20. Kg6 Kd6 21. f6 Kd7 22. f7 Kd8 23. f8=Q+ Kd7 24. h5 Kc7 25. h6 Kd7 26. h7 Kc7 27. h8=Q Kb7 28. Qhf6 Kc7 29. Qc8+ Kxc8 30. Qb6 Kd7 31. Kf6 Kc8 32. Qa7 Kd8 33. Qb7 Ke8 34. Qc8# 1-0
+
+[Event "Engine comparison"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "12"]
+[White "Original"]
+[Black "New"]
+[Result "1/2-1/2"]
+[FEN "8/5k2/2p2pp1/1p5p/1P1N3P/2P2KP1/5P2/3b4 w - - 0 1"]
+[SetUp "1"]
+[Termination "50 moves"]
+[MoveTimeMs "350"]
+[Baseline "b32fc16134ad0e142dc75e1b552651e777dc0665"]
+
+1. Ke3 g5 2. hxg5 fxg5 3. Nxc6 h4 4. gxh4 gxh4 5. Kf4 Ke6 6. Nd4+ Kf6 7. f3 h3 8. Kg3 Ke5 9. Kxh3 Kd5 10. Kg4 Kc4 11. Kf4 Kxc3 12. Nc6 Kd3 13. Kg4 Kc4 14. Kf5 Bxf3 15. Ne5+ Kxb4 16. Nxf3 Kc5 17. Kg6 Kd6 18. Kh7 Ke7 19. Kh8 Kf8 20. Kh7 Ke8 21. Kh8 Kf8 22. Kh7 Ke8 23. Kh8 Kd8 24. Kg8 Ke8 25. Kh7 Kf8 26. Kh8 Ke8 27. Kg8 Kd8 28. Kh8 Ke8 29. Kg8 Kd8 30. Kh8 Kc8 31. Kg8 Kb8 32. Kh8 Kc8 33. Kg8 Kb8 34. Kh8 Ka8 35. Kg8 Kb7 36. Kh8 Kb8 37. Kg8 Kc8 38. Kh8 Kd8 39. Kg8 Ke8 40. Kh7 Kf8 41. Kh8 Kf7 42. Kh7 Ke7 43. Kh8 Kf7 44. Kh7 Kf6 45. Kh8 Ke7 46. Kg8 Kd7 47. Kh8 Ke7 48. Kg8 Kd7 49. Kh8 Kc7 50. Kg8 Kc8 51. Kh8 Kb8 52. Kg8 Ka8 53. Kh8 Kb7 54. Kg8 Ka8 55. Kh8 Kb7 56. Kg8 Kc7 57. Kh8 Kd7 58. Kg8 Ke7 59. Kh7 Kd8 60. Kg7 Ke8 61. Kh6 Kf8 62. Kg6 Kg8 63. Kh6 Kh8 64. Kg6 Kg8 65. Kh6 Kh8 66. Kg6 1/2-1/2
+
+[Event "Engine comparison"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "13"]
+[White "New"]
+[Black "Original"]
+[Result "1-0"]
+[FEN "8/5pk1/2p2np1/7p/1P5P/P2B1P2/4K1P1/8 w - - 0 1"]
+[SetUp "1"]
+[Termination "CHECKMATE"]
+[MoveTimeMs "350"]
+[Baseline "b32fc16134ad0e142dc75e1b552651e777dc0665"]
+
+1. Bc4 Nd7 2. a4 Ne5 3. Bb3 Kf6 4. a5 c5 5. b5 c4 6. Bc2 Ke7 7. b6 Kd7 8. b7 Kc7 9. a6 c3 10. Ke3 Nc4+ 11. Kd4 Nd6 12. Kxc3 f5 13. g4 fxg4 14. fxg4 hxg4 15. Bd1 Kb8 16. Bxg4 Nxb7 17. axb7 Kxb7 18. Bf3+ Kc7 19. Kd4 Kd7 20. Ke5 Ke7 21. Bd5 Kd7 22. Kf6 Kd6 23. Kxg6 Ke7 24. h5 Kf8 25. h6 Ke8 26. h7 Kf8 27. h8=Q+ Ke7 28. Qc8 Kd6 29. Kf6 Kxd5 30. Qc3 Ke4 31. Qd2 Kf3 32. Kf5 Kg3 33. Qe2 Kh3 34. Kf4 Kh4 35. Qg4# 1-0
+
+[Event "Engine comparison"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "14"]
+[White "Original"]
+[Black "New"]
+[Result "1-0"]
+[FEN "8/5pk1/2p2np1/7p/1P5P/P2B1P2/4K1P1/8 w - - 0 1"]
+[SetUp "1"]
+[Termination "CHECKMATE"]
+[MoveTimeMs "350"]
+[Baseline "b32fc16134ad0e142dc75e1b552651e777dc0665"]
+
+1. Bc4 Nd7 2. a4 Nb6 3. Bb3 Na8 4. a5 Nc7 5. Bc4 Kf6 6. a6 Nxa6 7. Bxa6 Ke5 8. Bc4 Kf6 9. Ke3 Ke7 10. g4 f6 11. Bd3 Kf7 12. gxh5 gxh5 13. Be4 Ke6 14. Bxc6 Kd6 15. Be8 Kd5 16. Kd3 Kd6 17. Bxh5 Kd5 18. Bf7+ Kd6 19. h5 Ke7 20. Bc4 Ke8 21. h6 Kf8 22. Ke4 Ke7 23. h7 f5+ 24. Kxf5 Kd7 25. h8=Q Kc7 26. Qe5+ Kc6 27. b5+ Kb7 28. Qd6 Kc8 29. b6 Kb7 30. Qc7+ Ka8 31. Bd5# 1-0
+
+[Event "Engine comparison"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "15"]
+[White "New"]
+[Black "Original"]
+[Result "1/2-1/2"]
+[FEN "8/2k5/1p3p2/2p1p2p/P1P1P2P/2K2P2/8/8 b - - 0 1"]
+[SetUp "1"]
+[Termination "threefold"]
+[MoveTimeMs "350"]
+[Baseline "b32fc16134ad0e142dc75e1b552651e777dc0665"]
+
+1... Kd6 2. Kd3 Ke6 3. Ke3 f5 4. f4 fxe4 5. Kxe4 exf4 6. Kxf4 Kf6 7. Ke4 Ke6 8. Kf4 Kf6 9. Ke4 Ke6 10. Kf4 1/2-1/2
+
+[Event "Engine comparison"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "16"]
+[White "Original"]
+[Black "New"]
+[Result "1-0"]
+[FEN "8/2k5/1p3p2/2p1p2p/P1P1P2P/2K2P2/8/8 b - - 0 1"]
+[SetUp "1"]
+[Termination "CHECKMATE"]
+[MoveTimeMs "350"]
+[Baseline "b32fc16134ad0e142dc75e1b552651e777dc0665"]
+
+1... Kd6 2. Kd3 Ke6 3. Ke2 f5 4. exf5+ Kxf5 5. Ke3 Kf6 6. Ke4 Ke6 7. f4 exf4 8. Kxf4 Kd6 9. Kf5 Ke7 10. Kg6 Ke6 11. Kxh5 Kf5 12. Kh6 Kf6 13. h5 Kf7 14. Kg5 Kg7 15. h6+ Kh8 16. Kg6 Kg8 17. h7+ Kf8 18. h8=Q+ Ke7 19. Qf6+ Ke8 20. Qxb6 Ke7 21. Qxc5+ Kd8 22. Qd6+ Kc8 23. a5 Kb7 24. a6+ Kc8 25. Qf8+ Kd7 26. a7 Kc6 27. a8=Q+ Kc7 28. Qfd8# 1-0
+
+[Event "Engine comparison"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "17"]
+[White "New"]
+[Black "Original"]
+[Result "1-0"]
+[FEN "8/6k1/5pp1/7p/2P4P/1P3KP1/8/8 w - - 0 1"]
+[SetUp "1"]
+[Termination "CHECKMATE"]
+[MoveTimeMs "350"]
+[Baseline "b32fc16134ad0e142dc75e1b552651e777dc0665"]
+
+1. Ke4 Kf7 2. Kd5 Ke8 3. Ke6 f5 4. b4 Kd8 5. Kd6 Kc8 6. c5 f4 7. gxf4 Kd8 8. c6 Kc8 9. c7 Kb7 10. Kd7 Kb6 11. c8=Q Kb5 12. Qc6+ Kxb4 13. Qxg6 Kc4 14. Qxh5 Kd3 15. Qf3+ Kc4 16. Qc3+ Kxc3 17. h5 Kd4 18. h6 Kd5 19. h7 Kc5 20. h8=Q Kb6 21. f5 Kb7 22. f6 Ka7 23. f7 Kb7 24. f8=Q Ka7 25. Qhh6 Kb7 26. Qb8+ Kxb8 27. Kc6 Ka8 28. Qh7 Kb8 29. Qb7# 1-0
+
+[Event "Engine comparison"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "18"]
+[White "Original"]
+[Black "New"]
+[Result "1-0"]
+[FEN "8/6k1/5pp1/7p/2P4P/1P3KP1/8/8 w - - 0 1"]
+[SetUp "1"]
+[Termination "CHECKMATE"]
+[MoveTimeMs "350"]
+[Baseline "b32fc16134ad0e142dc75e1b552651e777dc0665"]
+
+1. c5 Kf7 2. b4 Ke6 3. b5 Ke7 4. b6 Kd7 5. b7 Kc7 6. c6 Kb8 7. Ke4 Kc7 8. Kd5 g5 9. Ke6 gxh4 10. gxh4 f5 11. b8=Q+ Kxc6 12. Qe8+ Kb7 13. Qxh5 Kb8 14. Qf7 Kc8 15. Qd7+ Kb8 16. Kxf5 Ka8 17. h5 Kb8 18. h6 Ka8 19. h7 Kb8 20. h8=Q# 1-0
+
+[Event "Engine comparison"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "19"]
+[White "New"]
+[Black "Original"]
+[Result "0-1"]
+[FEN "8/3k4/1p3pp1/p7/P2P4/4K1P1/1P6/8 b - - 0 1"]
+[SetUp "1"]
+[Termination "CHECKMATE"]
+[MoveTimeMs "350"]
+[Baseline "b32fc16134ad0e142dc75e1b552651e777dc0665"]
+
+1... Ke6 2. Ke4 f5+ 3. Kf4 Kf6 4. Ke3 g5 5. b3 Ke6 6. g4 fxg4 7. Kf2 Kd5 8. Kg3 Kxd4 9. Kxg4 Kc3 10. Kh3 Kxb3 11. Kg3 Kxa4 12. Kf2 Kb3 13. Kg3 a4 14. Kg4 a3 15. Kf5 a2 16. Kg4 a1=Q 17. Kh5 Qf6 18. Kg4 Qf4+ 19. Kh5 g4 20. Kh4 g3+ 21. Kh3 Qf2 22. Kh4 g2+ 23. Kh3 b5 24. Kg4 g1=Q+ 25. Kh5 Qfh2# 0-1
+
+[Event "Engine comparison"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "20"]
+[White "Original"]
+[Black "New"]
+[Result "0-1"]
+[FEN "8/3k4/1p3pp1/p7/P2P4/4K1P1/1P6/8 b - - 0 1"]
+[SetUp "1"]
+[Termination "CHECKMATE"]
+[MoveTimeMs "350"]
+[Baseline "b32fc16134ad0e142dc75e1b552651e777dc0665"]
+
+1... Ke6 2. Ke4 f5+ 3. Kf4 Kd5 4. Kg5 Kxd4 5. Kxg6 Ke5 6. Kg5 Ke4 7. b3 Ke5 8. Kg6 f4 9. gxf4+ Kxf4 10. Kf7 Ke4 11. Kg6 Kd4 12. Kf5 Kc3 13. Ke5 Kxb3 14. Kd5 Kxa4 15. Ke6 b5 16. Kf7 b4 17. Kg8 b3 18. Kh8 b2 19. Kg8 b1=Q 20. Kf8 Kb5 21. Kg8 a4 22. Kh8 a3 23. Kg8 a2 24. Kh8 a1=Q+ 25. Kg8 Qg7+ 26. Kxg7 Kc6 27. Kf7 Kd7 28. Kf6 Qb5 29. Kg7 Qg5+ 30. Kh8 Ke8 31. Kh7 Kf8 32. Kh8 Qg8# 0-1
+
+[Event "Engine comparison"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "21"]
+[White "New"]
+[Black "Original"]
+[Result "1-0"]
+[FEN "8/pp3k2/4np2/4p3/4P3/5K2/PP3B2/8 w - - 0 1"]
+[SetUp "1"]
+[Termination "CHECKMATE"]
+[MoveTimeMs "350"]
+[Baseline "b32fc16134ad0e142dc75e1b552651e777dc0665"]
+
+1. Bxa7 Ng5+ 2. Ke3 Ne6 3. a4 Ke7 4. b4 Kd6 5. b5 Nf4 6. Kf3 Ne6 7. Be3 Nd4+ 8. Bxd4 exd4 9. Ke2 Ke5 10. a5 Kxe4 11. a6 d3+ 12. Kd2 bxa6 13. bxa6 f5 14. a7 Ke5 15. Kxd3 Kf6 16. a8=Q Kg7 17. Qc6 Kf7 18. Qh6 Kg8 19. Qg6+ Kh8 20. Qxf5 Kg8 21. Qd7 Kh8 22. Ke4 Kg8 23. Kf5 Kh8 24. Kg6 Kg8 25. Qe8# 1-0
+
+[Event "Engine comparison"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "22"]
+[White "Original"]
+[Black "New"]
+[Result "1/2-1/2"]
+[FEN "8/pp3k2/4np2/4p3/4P3/5K2/PP3B2/8 w - - 0 1"]
+[SetUp "1"]
+[Termination "threefold"]
+[MoveTimeMs "350"]
+[Baseline "b32fc16134ad0e142dc75e1b552651e777dc0665"]
+
+1. Bxa7 Ng5+ 2. Ke3 Ke6 3. Kd3 Kd6 4. Be3 Ne6 5. Kc4 Ng5 6. Kd3 Ne6 7. Kc4 Ng5 8. Kd3 1/2-1/2
+
+[Event "Engine comparison"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "23"]
+[White "New"]
+[Black "Original"]
+[Result "0-1"]
+[FEN "8/2p2pk1/1p1b2p1/7p/3N3P/1P2K1P1/P4P2/8 w - - 0 1"]
+[SetUp "1"]
+[Termination "CHECKMATE"]
+[MoveTimeMs "350"]
+[Baseline "b32fc16134ad0e142dc75e1b552651e777dc0665"]
+
+1. a4 Kf6 2. Nc6 Bc5+ 3. Kf3 Ke6 4. b4 Bd6 5. Ke3 Kd5 6. b5 Kc4 7. Nd8 Bc5+ 8. Ke2 Kb3 9. Nxf7 Kxa4 10. Ne5 Kxb5 11. Nxg6 Bd6 12. Kf3 Kc4 13. Ke4 b5 14. f4 b4 15. Ne5+ Bxe5 16. Ke3 Bd4+ 17. Kd2 b3 18. Kc1 Kd3 19. Kb1 b2 20. f5 Bf6 21. Ka2 Kc2 22. Ka3 b1=Q 23. Ka4 Qb3+ 24. Ka5 Bc3+ 25. Ka6 Qb6# 0-1
+
+[Event "Engine comparison"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "24"]
+[White "Original"]
+[Black "New"]
+[Result "0-1"]
+[FEN "8/2p2pk1/1p1b2p1/7p/3N3P/1P2K1P1/P4P2/8 w - - 0 1"]
+[SetUp "1"]
+[Termination "CHECKMATE"]
+[MoveTimeMs "350"]
+[Baseline "b32fc16134ad0e142dc75e1b552651e777dc0665"]
+
+1. Ke4 c5 2. Nb5 Be7 3. Nc3 f5+ 4. Kf3 Bd6 5. Ke3 Be5 6. Nd5 b5 7. Kd3 Bd4 8. Ke2 b4 9. Kf3 Kf8 10. Ke2 Be5 11. Kd3 Kf7 12. Kc4 Bd6 13. Nf4 g5 14. hxg5 Bxf4 15. gxf4 h4 16. Kxc5 h3 17. a4 bxa3 18. b4 h2 19. Kc4 a2 20. b5 a1=Q 21. b6 Qa4+ 22. Kc5 h1=Q 23. f3 Qc1+ 24. Kd5 Qb5+ 25. Kd4 Qcc5# 0-1
+
+[Event "Engine comparison"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "25"]
+[White "New"]
+[Black "Original"]
+[Result "0-1"]
+[FEN "8/3k2p1/1p1n1p2/p2P4/4B3/3K2P1/1P5P/8 b - - 0 1"]
+[SetUp "1"]
+[Termination "CHECKMATE"]
+[MoveTimeMs "350"]
+[Baseline "b32fc16134ad0e142dc75e1b552651e777dc0665"]
+
+1... Nxe4 2. Kxe4 Kd6 3. h4 a4 4. g4 b5 5. Kd4 b4 6. h5 a3 7. bxa3 bxa3 8. Kc3 Kxd5 9. Kb3 Ke4 10. Ka2 Kf4 11. Kb1 Kxg4 12. Ka2 Kxh5 13. Kb3 g5 14. Ka2 g4 15. Kb3 g3 16. Kc4 a2 17. Kc5 a1=Q 18. Kd6 Qe5+ 19. Kc6 g2 20. Kb6 g1=Q+ 21. Kc6 Kg4 22. Kb7 Qb1+ 23. Kc8 Qe8+ 24. Kc7 Qbb8# 0-1
+
+[Event "Engine comparison"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "26"]
+[White "Original"]
+[Black "New"]
+[Result "0-1"]
+[FEN "8/3k2p1/1p1n1p2/p2P4/4B3/3K2P1/1P5P/8 b - - 0 1"]
+[SetUp "1"]
+[Termination "CHECKMATE"]
+[MoveTimeMs "350"]
+[Baseline "b32fc16134ad0e142dc75e1b552651e777dc0665"]
+
+1... a4 2. Bg6 b5 3. Kc3 Ke7 4. Bd3 f5 5. Kb4 Kd7 6. Kc5 g5 7. Bxb5+ Nxb5 8. Kxb5 Kd6 9. Kxa4 f4 10. gxf4 gxf4 11. b4 f3 12. b5 f2 13. b6 f1=Q 14. Kb4 Qa6 15. Kc3 Kxd5 16. b7 Qxb7 17. Kd3 Qb8 18. Ke3 Qxh2 19. Kf3 Kd4 20. Kg4 Ke4 21. Kg5 Qd6 22. Kh4 Qg6 23. Kh3 Kf3 24. Kh4 Qh6# 0-1
+
+[Event "Engine comparison"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "27"]
+[White "New"]
+[Black "Original"]
+[Result "1-0"]
+[FEN "8/1p4p1/p1k5/4P2p/3K3P/6P1/P7/8 w - - 0 1"]
+[SetUp "1"]
+[Termination "CHECKMATE"]
+[MoveTimeMs "350"]
+[Baseline "b32fc16134ad0e142dc75e1b552651e777dc0665"]
+
+1. Ke4 g6 2. Kf4 Kd5 3. a3 a5 4. Kg5 Kxe5 5. a4 Ke4 6. Kxg6 Kf3 7. Kxh5 Kxg3 8. Kg5 b5 9. axb5 a4 10. b6 a3 11. b7 Kf3 12. b8=Q Ke4 13. Qa8+ Kd4 14. Qxa3 Ke5 15. h5 Ke6 16. h6 Kf7 17. h7 Ke8 18. h8=Q+ Kf7 19. Qg8+ Kxg8 20. Kg6 Kh8 21. Qf8# 1-0
+
+[Event "Engine comparison"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "28"]
+[White "Original"]
+[Black "New"]
+[Result "1/2-1/2"]
+[FEN "8/1p4p1/p1k5/4P2p/3K3P/6P1/P7/8 w - - 0 1"]
+[SetUp "1"]
+[Termination "200 ply limit"]
+[MoveTimeMs "350"]
+[Baseline "b32fc16134ad0e142dc75e1b552651e777dc0665"]
+
+1. Ke4 Kd7 2. Kf5 a5 3. Kg6 Ke6 4. Kxh5 b5 5. Kg6 a4 6. Kxg7 b4 7. h5 b3 8. axb3 a3 9. h6 a2 10. h7 a1=Q 11. h8=Q Qxe5+ 12. Kg8 Qxg3+ 13. Qg7 Qxg7+ 14. Kxg7 Ke7 15. Kh8 Kf8 16. Kh7 Ke8 17. Kh8 Kf8 18. Kh7 Ke8 19. Kh8 Kd8 20. Kg8 Ke8 21. Kh7 Kf8 22. Kh8 Ke8 23. Kg8 Kd8 24. Kh8 Ke8 25. Kg8 Kd8 26. Kh8 Kc8 27. Kg8 Kb8 28. Kh8 Kc8 29. Kg8 Kb8 30. Kh8 Ka8 31. Kg8 Kb7 32. Kh8 Kb8 33. Kg8 Kc8 34. Kh8 Kd8 35. Kg8 Ke8 36. Kh7 Kf8 37. Kh8 Kf7 38. Kh7 Ke7 39. Kh8 Kf7 40. Kh7 Ke7 41. Kg8 Kd7 42. Kh8 Ke7 43. Kg8 Kd7 44. Kh8 Ke7 45. Kh7 Kd8 46. Kg7 Ke8 47. Kh6 Kf8 48. Kg6 Ke8 49. Kg7 Kd8 50. Kf8 Kc8 51. Ke8 Kb8 52. Kf8 Kc8 53. Ke8 Kb8 54. Kf8 Ka8 55. Kg8 Kb7 56. Kh8 Kb8 57. Kg8 Kc8 58. Kh8 Kd7 59. Kg8 Ke7 60. Kh7 Kd8 61. Kg7 Ke8 62. Kh6 Kf8 63. Kg6 Ke8 64. b4 Kd8 65. Kh7 Ke8 66. Kh8 Kf8 67. Kh7 Ke8 68. Kh8 Kf8 69. Kh7 Kf7 70. Kh8 Ke8 71. Kg8 Kd8 72. Kh8 Ke8 73. Kg8 Kd8 74. Kh8 Kc8 75. Kg8 Kb8 76. Kh8 Kc8 77. Kg8 Kb8 78. Kh8 Ka8 79. Kg8 Kb7 80. Kh8 Kb8 81. Kg8 Kc8 82. Kh8 Kd8 83. Kg8 Ke8 84. Kh7 Kf8 85. Kh8 Kf7 86. Kh7 Kf8 87. Kh8 Kf7 88. Kh7 Ke7 89. Kh8 Kd8 90. Kg8 Ke8 91. Kh7 Kd8 92. Kg7 Ke8 93. Kh6 Kf8 94. Kg6 Ke8 95. Kg7 Kd8 96. Kf8 Kc8 97. Ke8 Kb8 98. Kf8 Kc8 99. Ke8 Kb8 100. Kf8 Ka8 1/2-1/2
+
+[Event "Engine comparison"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "29"]
+[White "New"]
+[Black "Original"]
+[Result "1-0"]
+[FEN "8/3k4/3P2p1/5p1p/7P/4K1P1/1P6/8 b - - 0 1"]
+[SetUp "1"]
+[Termination "CHECKMATE"]
+[MoveTimeMs "350"]
+[Baseline "b32fc16134ad0e142dc75e1b552651e777dc0665"]
+
+1... Kxd6 2. Kf4 Ke6 3. Kg5 f4 4. gxf4 Kf7 5. f5 gxf5 6. Kxf5 Ke7 7. Kg6 Ke6 8. Kxh5 Kf7 9. b3 Kg8 10. b4 Kh8 11. b5 Kg8 12. b6 Kh8 13. b7 Kg8 14. b8=Q+ Kh7 15. Kg5 Kg7 16. h5 Kh7 17. Qe8 Kg7 18. h6+ Kh7 19. Kf6 Kxh6 20. Qh8# 1-0
+
+[Event "Engine comparison"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "30"]
+[White "Original"]
+[Black "New"]
+[Result "1-0"]
+[FEN "8/3k4/3P2p1/5p1p/7P/4K1P1/1P6/8 b - - 0 1"]
+[SetUp "1"]
+[Termination "CHECKMATE"]
+[MoveTimeMs "350"]
+[Baseline "b32fc16134ad0e142dc75e1b552651e777dc0665"]
+
+1... Kxd6 2. Kf4 Ke6 3. b4 Kf6 4. b5 Ke7 5. Kg5 Kd7 6. Kxg6 Kc7 7. Kxh5 Kd6 8. Kg6 f4 9. gxf4 Kc7 10. h5 Kb7 11. f5 Kb6 12. f6 Kc5 13. h6 Kd5 14. f7 Kc4 15. f8=Q Kc3 16. Qc5+ Kb3 17. Qd5+ Kc2 18. b6 Kc3 19. b7 Kc2 20. h7 Kc3 21. h8=Q+ Kc2 22. Qh2+ Kc1 23. Qdh1# 1-0
+
+[Event "Engine comparison"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "31"]
+[White "New"]
+[Black "Original"]
+[Result "1/2-1/2"]
+[FEN "8/pp5p/3k2p1/4n3/2BK3P/6P1/PP6/8 w - - 0 1"]
+[SetUp "1"]
+[Termination "threefold"]
+[MoveTimeMs "350"]
+[Baseline "b32fc16134ad0e142dc75e1b552651e777dc0665"]
+
+1. Bd5 b6 2. b4 Nc6+ 3. Bxc6 Kxc6 4. a4 Kd6 5. g4 h5 6. g5 Ke6 7. Ke4 a5 8. b5 Kd6 9. Kd4 Ke6 10. Ke4 Kd6 11. Kd4 Ke6 12. Ke4 1/2-1/2
+
+[Event "Engine comparison"]
+[Site "?"]
+[Date "????.??.??"]
+[Round "32"]
+[White "Original"]
+[Black "New"]
+[Result "1-0"]
+[FEN "8/pp5p/3k2p1/4n3/2BK3P/6P1/PP6/8 w - - 0 1"]
+[SetUp "1"]
+[Termination "CHECKMATE"]
+[MoveTimeMs "350"]
+[Baseline "b32fc16134ad0e142dc75e1b552651e777dc0665"]
+
+1. Bd5 b5 2. Be4 a5 3. b3 b4 4. Bg2 Ng4 5. Bd5 Ne5 6. Ba8 Nd7 7. Bf3 Nc5 8. Kc4 Nd7 9. Kb5 Ne5 10. Be4 h5 11. Kb6 a4 12. bxa4 Nd7+ 13. Kb5 g5 14. hxg5 Nc5 15. Bf3 Ne6 16. Bxh5 Nxg5 17. Bg6 Nf3 18. Kxb4 Ne5 19. Be4 Nd7 20. a5 Nc5 21. Bf3 Nd3+ 22. Kb5 Ne5 23. a6 Nxf3 24. a7 Nd4+ 25. Kb6 Ke5 26. a8=Q Nc2 27. Qh8+ Kd5 28. Qh5+ Ke6 29. Qg6+ Kd5 30. Qxc2 Ke5 31. a4 Kd4 32. Qf5 Ke3 33. a5 Ke2 34. a6 Ke3 35. a7 Ke2 36. a8=Q Kd2 37. Qad5+ Ke1 38. Qfe5+ Kf2 39. Qd2+ Kf3 40. Qef4# 1-0
