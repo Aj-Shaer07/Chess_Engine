@@ -14,6 +14,12 @@ Premoves are on by default in Play and Analysis. Click or drag during the engine
 
 FastAPI serves the website from `web/` without a frontend build. The [API docs](http://127.0.0.1:8127/docs) describe the legal position and engine move endpoints. Run from the repository root so the engine can find the Syzygy files.
 
+## Time controls
+
+Choose **New game** and select 10 min, 5 min, 3+2, 3 min, 1 min, 1+1, Unlimited or Custom. For example, 3+2 starts each player with three minutes and adds two seconds after every legal move. Custom accepts minutes, seconds and an increment in seconds.
+
+White's clock starts when the game begins. Engine time includes network delays and the engine still searches at the selected depth. Undo restores both clocks. Switching to Analysis or another saved game pauses the current game. Refreshing the page keeps the running clock. Run `node --test test_clock.js` to check the clock logic.
+
 ## Analysis
 
 Open [Analysis](http://127.0.0.1:8127/#analysis) to experiment without changing the saved game. Select a piece above or below the board and click a square. Drag existing pieces to move them, or right-click to erase. Use **Clear** for an empty board, **From Play** for the position you were viewing, or paste a FEN and choose **Load FEN**.

@@ -62,7 +62,7 @@ function saveGame(){
 }
 const end=()=>game.positions.length;
 const latest=()=>game.positions.at(-1) || game.root;
-const finished=()=>game.resigned || (latest() && latest().result!=="*");
+const finished=()=>game.flag || game.resigned || (latest() && latest().result!=="*");
 const turnAt=i=>(game.positions[i-1] || game.root)?.fen.split(" ")[1] || "w";
 const humanTurn=()=>game.side===turnAt(end());
 const start="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
@@ -144,7 +144,49 @@ async function post(path,moves,signal,fen=game.root?.fen,includePremoves=false){
   if(!response.ok) throw Error(response.status===400?"Invalid position. Check the kings, pawns and side to move.":"Position unavailable");
   return response.json();
 }
+function flagIfExpired(now){
+  const c=game.clock;
+  if(!c?.active || finished() || ChessClock.remaining(c,c.active,now)>0) return false;
+  game.flag=c.active;
+  ChessClock.pause(c,now);
+  stopSearch();
+  if(dialog.open && ($("confirm") || dialog.querySelector("[data-promote]"))) dialog.close();
+  cursor=end();
+  saveGame();
+  render();
+  return true;
+}
+function pauseGame(){
+  const now=preview?.at??Date.now();
+  if(game.clock && !flagIfExpired(now)){
+    ChessClock.pause(game.clock,now);
+    saveGame();
+  }
+}
+function updateClocks(){
+  const c=game.clock;
+  if(!c) return;
+  const now=preview?.at??Date.now();
+  if(flagIfExpired(now)) return;
+  for(const side of ["w","b"]){
+    const el=$("clock-"+side);
+    if(!el) continue;
+    const left=ChessClock.remaining(c,side,now);
+    const text=ChessClock.format(left);
+    if(el.textContent!==text) el.textContent=text;
+    el.classList.toggle("running",c.active===side && !preview);
+    el.classList.toggle("low",left<10000);
+  }
+}
+setInterval(()=>{if(game.clock?.active) updateClocks()},100);
+
 async function advance(move){
+  let playedAt=Date.now();
+  if(game.clock && !finished()){
+    ChessClock.start(game.clock,turnAt(end()),playedAt);
+    if(flagIfExpired(playedAt)) return;
+    if(!move) saveGame();
+  }
   request?.abort();
   request=new AbortController();
   const {signal}=request;
@@ -180,10 +222,12 @@ async function advance(move){
         const {uci,san,fen,legal,result:score,reason,is_check,info}=reply;
         move=uci;
         moves.push(move);
-        result={san,fen,legal,result:score,reason,check:is_check,info};
+        playedAt=Date.now();
+        result={san,fen,legal,result:score,reason,check:is_check,info,draw_on_timeout:reply.draw_on_timeout};
         options=[];
       }else{
-        preview=previewMove(position().fen,move);
+        // Stop charging the player at submission, before server confirmation.
+        preview={...previewMove(position().fen,move),at:playedAt};
         render();
         tone(preview.capture);
         moves.push(move);
@@ -193,6 +237,12 @@ async function advance(move){
         preview=null;
         result=confirmed;
         options=premoves;
+      }
+      if(game.clock){
+        if(flagIfExpired(playedAt)) return;
+        ChessClock.complete(game.clock,playedAt);
+        result.times={w:game.clock.w,b:game.clock.b};
+        if(result.result==="*") ChessClock.start(game.clock,result.fen.split(" ")[1],playedAt);
       }
       const follow=cursor===end();
       game.positions.push({...result,move});
@@ -206,6 +256,8 @@ async function advance(move){
     }
   }catch(e){
     if(!signal.aborted){
+      pauseGame();
+      if(signal.aborted) return;
       stopSearch();
       error=true;
       console.error(e);
@@ -219,6 +271,10 @@ async function advance(move){
 function result(g){
   if(g.resigned) return "You resigned";
   const last=g.positions.at(-1) || g.root;
+  if(g.flag){
+    if(last?.draw_on_timeout) return "Draw on time";
+    return g.flag===g.side?"You lost on time":"You won on time";
+  }
   if(!last || last.result==="*") return "In progress";
   if(last.result==="1/2-1/2") return "Draw";
   return (last.result==="1-0")===(g.side==="w")?"You won":"Engine won";
@@ -235,10 +291,13 @@ function player(side){
   const indicator=queued
     ? `<button id="cancelPremove" title="Cancel premove" aria-label="Cancel premove">Queued ${queued} ${icon("close")}</button>`
     : '<span class="premoveHint">Premove</span>';
+  const clock=game.clock
+    ? `<span class="clock timed" id="clock-${side}" role="timer" aria-label="${side==="w"?"White":"Black"} clock" title="${controlLabel(game.clock)}"></span>`
+    : pending?"":`<span class="clock" title="Unlimited time">${icon("infinity")}</span>`;
   return `<span class="avatar ${you?"":"bot"}">${icon(you?"user":"bot")}</span>
     ${you ? `You <span class="badge">${side==="w"?"White":"Black"}</span>`
           : `Evergreen <select id="liveDepth" aria-label="Engine depth" title="Depth for the next search. Higher levels take longer.">${depthOptions("Depth ")}</select>`}
-    ${active?'<i class="turn"></i>':""}<div class="spacer"></div>${pending?indicator:`<span class="clock" title="Unlimited time">${icon("infinity")}</span>`}`;
+    ${active?'<i class="turn"></i>':""}<div class="spacer"></div>${pending?indicator:""}${clock}`;
 }
 function drawBoard(){
   const pos=editing?{}:visiblePreview() || position();
@@ -322,7 +381,7 @@ function render(){
   $("next").disabled=$("last").disabled=cursor===end();
   $("undo").disabled=game.resigned || end()<(game.side===turnAt(0)?1:2);
   $("resign").disabled=!!finished() || !end();
-  drawBoard();renderPanel();
+  drawBoard();renderPanel();updateClocks();
 }
 function choose(sq){
   if(editing) return place(sq);
@@ -403,12 +462,15 @@ $("movesTab").onclick=()=>{stats=false;renderPanel()};
 $("undo").onclick=()=>{
   request?.abort();
   game.positions.splice(end()-(humanTurn()?2:1));
+  if(game.clock){ChessClock.restore(game.clock,latest()?.times);delete game.flag}
   saveGame();
   cursor=end(); advance();
 };
 $("resign").onclick=()=>{
   modal("Resign this game?",'<button id="confirm" class="primary">Resign</button>');
   $("confirm").onclick=()=>{
+    pauseGame();
+    if(finished()) return;
     stopSearch();game.resigned=true;
     saveGame();dialog.close();view(end());
   };
@@ -416,30 +478,73 @@ $("resign").onclick=()=>{
 
 function switchGame(next){
   if(study) leaveStudy(false);
+  pauseGame();
   const saved=read("games",[]).filter(g=>g.date!==next.date);
-  if(end()) saved.unshift(game);
+  if(end() || game.flag) saved.unshift(game);
   write("games",saved.slice(0,12));
   game=next;
   saveGame();
   cursor=end(); flipped=game.side==="b"; stats=false;
   dialog.close(); advance();
 }
+const controls=[
+  ["10 min",600,0],["5 min",300,0],["3 + 2",180,2],
+  ["3 min",180,0],["1 min",60,0],["1 + 1",60,1],
+  ["Unlimited",0,0],["Custom"]
+];
+function controlLabel(c){
+  if(!c) return "Unlimited";
+  return ChessClock.format(c.base)+(c.increment?" + "+c.increment/1000+"s":"");
+}
 $("new").onclick=()=>{
   modal("New game",`
     <label>Play as<select id="side"><option value="w">White</option><option value="b">Black</option><option value="random">Random</option></select></label>
     <label>Engine depth<select id="depth">${depthOptions()}</select></label>
-    <div>Higher depths take longer. Your current game will be saved on this device.</div>
+    <fieldset id="timeControl"><legend>Time control</legend>
+      <div class="timeGrid">${controls.map(([label],i)=>`<label><input type="radio" name="time" value="${i}"><span>${label}</span></label>`).join("")}</div>
+    </fieldset>
+    <div id="customTime" hidden>
+      <label>Minutes<input id="minutes" type="number" min="0" max="1440" required></label>
+      <label>Seconds<input id="seconds" type="number" min="0" max="59" required></label>
+      <label>Increment (s)<input id="increment" type="number" min="0" max="600" required></label>
+    </div>
+    <div class="timeNote">Both clocks use the same time control. The engine plays at full depth and can run out of time.</div>
     <button class="primary" id="start">Start game</button>`);
   $("side").value=game.side;
+  const choices=[...$("timeControl").querySelectorAll("input")];
+  const base=game.clock?game.clock.base/1000:0, bonus=game.clock?game.clock.increment/1000:0;
+  const current=controls.findIndex(([,s,i])=>s===base && i===bonus);
+  const custom=choices.at(-1);
+  (choices[current] || custom).checked=true;
+  $("minutes").value=Math.floor((base || 300)/60);
+  $("seconds").value=base%60;
+  $("increment").value=bonus;
+  const showCustom=()=>{$("customTime").hidden=!custom.checked};
+  $("timeControl").onchange=showCustom;
+  showCustom();
+  $("minutes").oninput=$("seconds").oninput=()=>$("minutes").setCustomValidity("");
   $("start").onclick=()=>{
     let side=$("side").value;
     if(side==="random") side=Math.random()<.5?"b":"w";
-    switchGame(fresh(side,Number($("depth").value)));
+    let [,seconds,increment]=controls[choices.findIndex(el=>el.checked)];
+    if(custom.checked){
+      for(const id of ["minutes","seconds","increment"]) if(!$(id).reportValidity()) return;
+      seconds=$("minutes").valueAsNumber*60+$("seconds").valueAsNumber;
+      increment=$("increment").valueAsNumber;
+      if(!seconds){
+        $("minutes").setCustomValidity("Choose at least one second of starting time.");
+        $("minutes").reportValidity();
+        return;
+      }
+    }
+    const next=fresh(side,Number($("depth").value));
+    if(seconds) next.clock=ChessClock.create(seconds,increment);
+    switchGame(next);
   };
 };
 $("games").onclick=()=>{
   const saved=read("games",[]);
-  modal("Saved games",saved.length?saved.map((g,i)=>`<button class="saved" data-game="${i}">${new Date(g.date).toLocaleDateString()} · ${Math.ceil(g.positions.length/2)} moves <b>${result(g)}</b></button>`).join(""):"Start a new game to save your current one here. Your last 12 games stay on this device.");
+  modal("Saved games",saved.length?saved.map((g,i)=>`<button class="saved" data-game="${i}">${new Date(g.date).toLocaleDateString()} · ${Math.ceil(g.positions.length/2)} moves <b>${controlLabel(g.clock)} · ${result(g)}</b></button>`).join(""):"Start a new game to save your current one here. Your last 12 games stay on this device.");
   $("content").querySelectorAll("button").forEach(b=>b.onclick=()=>switchGame(saved[b.dataset.game]));
 };
 function applySettings(){
@@ -508,6 +613,7 @@ function leaveStudy(resume=true){
 $("play").onclick=()=>study?leaveStudy():view(end());
 $("analysis").onclick=()=>{
   if(study) return;
+  pauseGame();
   stopSearch();
   playSession={...snapshot(),fen:position().fen};
   study=true;

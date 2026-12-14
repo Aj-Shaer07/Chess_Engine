@@ -13,9 +13,14 @@ class PositionTests(unittest.TestCase):
         moves = ["e2e4"]
         reply = asyncio.run(engine_move(EngineMoveRequest(moves=moves, depth=1)))
         after = position(PositionRequest(moves=moves + [reply.uci]))
-        for field in ("fen", "san", "legal", "result", "reason"):
+        for field in ("fen", "san", "legal", "result", "reason", "draw_on_timeout"):
             self.assertEqual(getattr(reply, field), after[field])
         self.assertEqual(reply.is_check, after["check"])
+
+    def test_timeout_material_depends_on_opponent(self):
+        for side in ("w", "b"):
+            fen = f"7k/8/8/8/8/8/8/KR6 {side} - - 0 1"
+            self.assertEqual(position(PositionRequest(fen=fen))["draw_on_timeout"], side == "w")
 
     def test_depth_range(self):
         self.assertEqual(EngineMoveRequest().depth, 4)

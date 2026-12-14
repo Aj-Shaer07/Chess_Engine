@@ -57,6 +57,7 @@ class EngineMoveResponse(BaseModel):
     info: Optional[EngineStats] = None
     legal: List[str] = Field(default_factory=list)
     reason: str = ""
+    draw_on_timeout: bool = False
 
 
 def _run_search(board: chess.Board, depth: int, cancelled=None) -> Dict[str, Any]:
@@ -97,6 +98,7 @@ def _run_search(board: chess.Board, depth: int, cancelled=None) -> Dict[str, Any
         "result": outcome.result() if outcome else "*",
         "legal": [] if outcome else [reply.uci() for reply in board.legal_moves],
         "reason": outcome.termination.name.lower().replace("_", " ") if outcome else "",
+        "draw_on_timeout": board.has_insufficient_material(not board.turn),
         "info": {
             "eval_cp": int(info["eval_cp"]),
             "depth": int(info["depth"]),
@@ -176,6 +178,7 @@ def position(req: PositionRequest):
         "san": san,
         "legal": [] if outcome else [move.uci() for move in board.legal_moves],
         "check": board.is_check(),
+        "draw_on_timeout": board.has_insufficient_material(not board.turn),
         "result": board.result(),
         "reason": outcome.termination.name.lower().replace("_", " ") if outcome else "",
     }
