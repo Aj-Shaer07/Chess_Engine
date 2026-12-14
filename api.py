@@ -55,6 +55,8 @@ class EngineMoveResponse(BaseModel):
     is_game_over: bool
     result: str
     info: Optional[EngineStats] = None
+    legal: List[str] = Field(default_factory=list)
+    reason: str = ""
 
 
 def _run_search(board: chess.Board, depth: int) -> Dict[str, Any]:
@@ -80,6 +82,7 @@ def _run_search(board: chess.Board, depth: int) -> Dict[str, Any]:
     san = board.san(move)
     uci = move.uci()
     board.push(move)
+    outcome = board.outcome()
 
     return {
         "uci": uci,
@@ -87,8 +90,10 @@ def _run_search(board: chess.Board, depth: int) -> Dict[str, Any]:
         "fen": board.fen(),
         "turn": "white" if board.turn == chess.WHITE else "black",
         "is_check": board.is_check(),
-        "is_game_over": board.is_game_over(),
-        "result": board.result() if board.is_game_over() else "*",
+        "is_game_over": outcome is not None,
+        "result": outcome.result() if outcome else "*",
+        "legal": [] if outcome else [reply.uci() for reply in board.legal_moves],
+        "reason": outcome.termination.name.lower().replace("_", " ") if outcome else "",
         "info": {
             "eval_cp": int(info["eval_cp"]),
             "depth": int(info["depth"]),

@@ -1,13 +1,22 @@
+import asyncio
 import unittest
 
 from fastapi import HTTPException
 
 from pydantic import ValidationError
 
-from api import EngineMoveRequest, PositionRequest, position
+from api import EngineMoveRequest, PositionRequest, engine_move, position
 
 
 class PositionTests(unittest.TestCase):
+    def test_engine_reply_includes_next_position(self):
+        moves = ["e2e4"]
+        reply = asyncio.run(engine_move(EngineMoveRequest(moves=moves, depth=1)))
+        after = position(PositionRequest(moves=moves + [reply.uci]))
+        for field in ("fen", "san", "legal", "result", "reason"):
+            self.assertEqual(getattr(reply, field), after[field])
+        self.assertEqual(reply.is_check, after["check"])
+
     def test_depth_range(self):
         self.assertEqual(EngineMoveRequest().depth, 4)
         self.assertEqual(EngineMoveRequest(depth=8).depth, 8)

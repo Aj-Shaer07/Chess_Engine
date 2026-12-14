@@ -67,7 +67,11 @@ const turnAt=i=>(game.positions[i-1] || game.root)?.fen.split(" ")[1] || "w";
 const humanTurn=()=>game.side===turnAt(end());
 const start="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const position=()=>game.positions[cursor-1] || game.root || {fen:start,legal:initial};
-let initial=[];
+// A new game is playable even while the service is waking up.
+const initial=[..."abcdefgh"].flatMap(f=>[f+"2"+f+"3",f+"2"+f+"4"])
+  .concat("b1a3","b1c3","g1f3","g1h3");
+let preview=null;
+const visiblePreview=()=>cursor===end()?preview:null;
 // A premove belongs only to the pending engine turn. Never persist it.
 let queued=null, options=[], choosingPremove=false;
 const canQueue=()=>busy && !humanTurn() && prefs.premoves!==false && options.length>0;
@@ -106,11 +110,28 @@ function squares(fen){
   });
   return map;
 }
-function tone(){
+// Only preview moves from the confirmed legal list. History and FEN stay
+// server-authoritative, so a failed request just drops the preview.
+function previewMove(fen,move){
+  const map=squares(fen), from=move.slice(0,2), to=move.slice(2,4);
+  const piece=map[from], type=piece.toLowerCase();
+  const enPassant=type==="p" && from[0]!==to[0] && !map[to];
+  const capture=!!map[to] || enPassant;
+  if(enPassant) delete map[to[0]+from[1]];
+  if(type==="k" && Math.abs(from.charCodeAt(0)-to.charCodeAt(0))===2){
+    const short=to[0]==="g", rook=(short?"h":"a")+from[1];
+    map[(short?"f":"d")+from[1]]=map[rook];
+    delete map[rook];
+  }
+  map[to]=move[4]?(white(piece)?move[4].toUpperCase():move[4]):piece;
+  delete map[from];
+  return {map,move,capture};
+}
+function tone(capture=latest()?.san.includes("x")){
   if(!prefs.sound || !audio) return;
   const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime;
   o.connect(g).connect(audio.destination);
-  o.frequency.value=latest()?.san.includes("x")?350:550;
+  o.frequency.value=capture?350:550;
   o.frequency.exponentialRampToValueAtTime(100,t+.07);
   g.gain.value=.17;
   g.gain.exponentialRampToValueAtTime(.001,t+.09);
@@ -130,48 +151,54 @@ async function advance(move){
   clearInput();
   options=[];
   busy=true; error=false;
-  render();
+  preview=null;
+  if(!move) render();
   try{
     const moves=game.positions.map(p=>p.move);
-    if(!game.root && !initial.length && humanTurn()){
-      initial=(await post("position",[],signal)).legal;
-    }
     // An engine-first setup or a resumed game has no pending options.
     if(!signal.aborted && !humanTurn() && !finished()){
       const pending=await post("position",moves,signal,game.root?.fen,true);
       if(signal.aborted) return;
       options=pending.premoves;
-      if(!game.root && !end()) initial=pending.legal;
       render();
     }
     if(signal.aborted) return;
     while(!finished() && (move || !humanTurn())){
       const engine=!humanTurn();
-      let info=null;
+      let result;
       if(engine){
         const reply=await post("engine-move",moves,signal);
         if(signal.aborted) return;
-        move=reply.uci;
-        info=reply.info;
+        const {uci,san,fen,legal,result:score,reason,is_check,info}=reply;
+        move=uci;
+        moves.push(move);
+        result={san,fen,legal,result:score,reason,check:is_check,info};
+        options=[];
+      }else{
+        preview=previewMove(position().fen,move);
+        render();
+        tone(preview.capture);
+        moves.push(move);
+        const {premoves=[],...confirmed}=await post("position",moves,signal,game.root?.fen,true);
+        if(signal.aborted) return;
+        preview=null;
+        result=confirmed;
+        options=premoves;
       }
-      moves.push(move);
-      const {premoves=[],...result}=await post("position",moves,signal,game.root?.fen,!engine);
-      if(signal.aborted) return;
       const follow=cursor===end();
-      game.positions.push({...result,move,info});
+      game.positions.push({...result,move});
       if(follow) cursor=end();
       saveGame();
       // Validate against the actual reply, including check and game over.
       move=engine && follow && result.legal.includes(queued)?queued:null;
       clearInput();
-      options=premoves;
-      tone();
-      render();
+      if(engine) tone();
+      if(!move && !humanTurn() && !finished()) render();
     }
   }catch(e){
     if(!signal.aborted){error=true;console.error(e)}
   }finally{
-    if(!signal.aborted){busy=false;options=[];clearInput();render()}
+    if(!signal.aborted){busy=false;preview=null;options=[];clearInput();render()}
   }
 }
 
@@ -189,7 +216,7 @@ function depthOptions(prefix=""){
 }
 function player(side){
   const you=side===game.side;
-  const active=turnAt(cursor)===side && !finished();
+  const active=(visiblePreview()?side!==game.side:turnAt(cursor)===side) && !finished();
   const pending=you && canQueue() && cursor===end();
   const indicator=queued
     ? `<button id="cancelPremove" title="Cancel premove" aria-label="Cancel premove">Queued ${queued} ${icon("close")}</button>`
@@ -200,7 +227,8 @@ function player(side){
     ${active?'<i class="turn"></i>':""}<div class="spacer"></div>${pending?indicator:`<span class="clock" title="Unlimited time">${icon("infinity")}</span>`}`;
 }
 function drawBoard(){
-  const pos=editing?{legal:[]}:position(), map=editing?draft:squares(pos.fen);
+  const pos=editing?{}:visiblePreview() || position();
+  const map=editing?draft:pos.map || squares(pos.fen);
   const hints=selected?availableMoves():[];
   const names={p:"pawn",n:"knight",r:"rook",b:"bishop",k:"king",q:"queen"};
   let html="";
@@ -275,7 +303,7 @@ function render(){
     renderPanel();
   };
   $("status").textContent=cursor!==end()?"Reviewing":error?"Offline":finished()?result(game):
-    !humanTurn()?"Thinking…":latest()?.check?"In check":"Your move";
+    visiblePreview() || !humanTurn()?"Thinking…":latest()?.check?"In check":"Your move";
   $("first").disabled=$("previous").disabled=!cursor;
   $("next").disabled=$("last").disabled=cursor===end();
   $("undo").disabled=game.resigned || end()<(game.side===turnAt(0)?1:2);
@@ -333,9 +361,10 @@ board.onpointerup=e=>{
     }else drawBoard();
     return;
   }
-  if(drag?.el) drawBoard();
+  const dragged=drag?.el;
   drag=null;
   if(dest) choose(dest.dataset.square);
+  if(dragged?.isConnected) drawBoard();
 };
 board.onclick=e=>{if(!e.detail && e.target.dataset.square) choose(e.target.dataset.square)};
 function view(i){
@@ -445,6 +474,7 @@ function snapshot(){
 function stopSearch(){
   request?.abort();
   busy=error=false;
+  preview=null;
   clearInput();
   options=[];
 }
