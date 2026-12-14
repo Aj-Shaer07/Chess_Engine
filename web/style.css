@@ -158,3 +158,12 @@ aside{height:475px}.scene{aspect-ratio:auto;height:94px;background-position:50% 
  .player:has(.timed) #cancelPremove{font-size:12px;padding:6px}
  .clock.timed{font-size:17px;padding-inline:5px}
 }
+
+#timeControlButton{font-size:14px;gap:4px;white-space:nowrap;padding:6px 9px;color:var(--accent);background:#302b23;border:1px solid #ffb47357}
+#timeControlButton:hover{border-color:var(--accent)}
+#timeControlButton:has(.timed){padding:0 4px 0 0;border:0;background:transparent}
+@media(max-width:440px){
+ .player:has(#timeControlButton){gap:5px;font-size:14px}
+ .player:has(#timeControlButton) .avatar,.player:has(#timeControlButton) .turn{display:none}
+ #timeControlButton,#liveDepth{font-size:13px;padding:6px 4px}
+}

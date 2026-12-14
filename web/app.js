@@ -291,9 +291,12 @@ function player(side){
   const indicator=queued
     ? `<button id="cancelPremove" title="Cancel premove" aria-label="Cancel premove">Queued ${queued} ${icon("close")}</button>`
     : '<span class="premoveHint">Premove</span>';
-  const clock=game.clock
+  const display=game.clock
     ? `<span class="clock timed" id="clock-${side}" role="timer" aria-label="${side==="w"?"White":"Black"} clock" title="${controlLabel(game.clock)}"></span>`
     : pending?"":`<span class="clock" title="Unlimited time">${icon("infinity")}</span>`;
+  const clock=!you && !study
+    ? `<button id="timeControlButton" title="Choose time control for a new game" aria-label="Time control">${game.clock?display:"Time control"} ▾</button>`
+    : display;
   return `<span class="avatar ${you?"":"bot"}">${icon(you?"user":"bot")}</span>
     ${you ? `You <span class="badge">${side==="w"?"White":"Black"}</span>`
           : `Evergreen <select id="liveDepth" aria-label="Engine depth" title="Depth for the next search. Higher levels take longer.">${depthOptions("Depth ")}</select>`}
@@ -370,6 +373,7 @@ function render(){
   $("top").innerHTML=player(flipped?"w":"b");
   $("bottom").innerHTML=player(flipped?"b":"w");
   if($("cancelPremove")) $("cancelPremove").onclick=cancelPremove;
+  if($("timeControlButton")) $("timeControlButton").onclick=()=>$("new").click();
   $("liveDepth").onchange=e=>{
     game.depth=Number(e.target.value);
     saveGame();
