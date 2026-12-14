@@ -11,6 +11,7 @@
 <header><nav>
   <div class="brand"><span data-icon="castle"></span>Evergreen</div>
   <button class="active" id="play" data-icon="board">Play</button>
+  <button id="analysis" data-icon="pulse">Analysis</button>
   <button id="games" data-icon="history">Games</button>
   <div class="spacer"></div>
   <button id="sound" title="Toggle sound" aria-label="Toggle sound"></button>
@@ -22,8 +23,8 @@
     <div id="board" aria-label="Chessboard"></div>
     <div class="player" id="bottom"></div>
   </section>
-  <aside>
-    <div class="scene"><div class="sceneText"><small>PLAY VS ENGINE</small><h1 id="status" aria-live="polite"></h1></div></div>
+  <aside id="matchPanel">
+    <div class="scene"><div class="sceneText"><small id="mode">PLAY VS ENGINE</small><h1 id="status" aria-live="polite"></h1></div></div>
     <div class="tabs">
       <button id="movesTab" data-icon="list" class="active">Moves</button>
       <button id="statsTab" data-icon="pulse">Engine</button>
@@ -41,6 +42,39 @@
       <button id="resign" data-icon="flag">Resign</button>
     </div>
     <button id="new" class="primary" data-icon="plus">New game</button>
+    <div id="studyActions" hidden>
+      <button id="editPosition">Edit position</button>
+      <button id="restartLine">Restart</button>
+    </div>
+  </aside>
+  <aside id="editor" hidden>
+    <div class="scene"><div class="sceneText"><small>ANALYSIS</small><h1>Set position</h1></div></div>
+    <div class="setup">
+      <label>Position<select id="preset">
+        <option value="custom">Custom</option>
+        <option value="current">From Play</option>
+        <option value="start">Starting board</option>
+        <option value="empty">Empty board</option>
+        <option value="mate">Mate in one</option>
+        <option value="queen">Queen vs king</option>
+        <option value="rook">Rook vs king</option>
+      </select></label>
+      <div class="fenRow">
+        <input id="fen" type="text" autocomplete="off" spellcheck="false" aria-label="Position FEN" placeholder="Paste FEN">
+        <button id="loadFen">Load FEN</button>
+      </div>
+      <label>To move<select id="turn"><option value="w">White</option><option value="b">Black</option></select></label>
+      <label>Play as<select id="studySide"><option value="w">White</option><option value="b">Black</option></select></label>
+      <label>Engine depth<select id="studyDepth"></select></label>
+      <div id="rights">Castling
+        <label><input type="checkbox" value="K" aria-label="White kingside">K</label>
+        <label><input type="checkbox" value="Q" aria-label="White queenside">Q</label>
+        <label><input type="checkbox" value="k" aria-label="Black kingside">k</label>
+        <label><input type="checkbox" value="q" aria-label="Black queenside">q</label>
+      </div>
+      <div id="feedback" role="status"></div>
+    </div>
+    <button class="primary" id="begin" data-icon="right">Play position</button>
   </aside>
 </main>
 <dialog><div class="heading"><h2></h2><button aria-label="Close" id="close" data-icon="close"></button></div><div id="content"></div></dialog>

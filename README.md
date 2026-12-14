@@ -12,6 +12,12 @@ Open [Evergreen Chess](http://127.0.0.1:8127/) and click or drag a piece. Use th
 
 FastAPI serves the website from `web/` without a frontend build. The [API docs](http://127.0.0.1:8127/docs) describe the legal position and engine move endpoints. Run from the repository root so the engine can find the Syzygy files.
 
+## Analysis
+
+Open [Analysis](http://127.0.0.1:8127/#analysis) to experiment without changing the saved game. Select a piece above or below the board and click a square. Drag existing pieces to move them, or right-click to erase. Use **Clear** for an empty board, **From Play** for the position you were viewing, or paste a FEN and choose **Load FEN**.
+
+Set **To move**, **Play as**, depth and castling rights. Choose opposite colors for the first two settings to have Evergreen move first. Click **Play position**. Use **Edit position** to branch from a reviewed move, or **Restart** to replay the setup. The analysis session stays in memory until the page reloads.
+
 ## Engine comparison
 
 Run the tests and a fresh match from the repository root with Python, python-chess and Git installed.

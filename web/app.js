@@ -55,12 +55,18 @@ const prefs=read("settings",{sound:true,labels:true,hints:true,theme:"forest"});
 const fresh=(side="w",depth=4)=>({side,depth,positions:[],resigned:false,date:Date.now()});
 let game=read("current",fresh()), cursor=game.positions.length, flipped=game.side==="b";
 let selected=null, busy=false, error=false, stats=false, request=null, audio;
+// An analysis session has its own root and never enters the saved game list.
+let study=false, editing=false, playSession=null, studySession=null;
+function saveGame(){
+  if(!study) write("current",game);
+}
 const end=()=>game.positions.length;
-const latest=()=>game.positions.at(-1);
+const latest=()=>game.positions.at(-1) || game.root;
 const finished=()=>game.resigned || (latest() && latest().result!=="*");
-const humanTurn=()=>game.side===(end()%2?"b":"w");
+const turnAt=i=>(game.positions[i-1] || game.root)?.fen.split(" ")[1] || "w";
+const humanTurn=()=>game.side===turnAt(end());
 const start="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
-const position=()=>game.positions[cursor-1] || {fen:start,legal:initial};
+const position=()=>game.positions[cursor-1] || game.root || {fen:start,legal:initial};
 let initial=[];
 function squares(fen){
   const map={};
@@ -84,10 +90,10 @@ function tone(){
   o.start();o.stop(t+.1);
 }
 document.addEventListener("pointerdown",()=>{if(prefs.sound && window.AudioContext) audio??=new AudioContext()});
-async function post(path,moves,signal){
+async function post(path,moves,signal,fen=game.root?.fen){
   const response=await fetch("/api/"+path,{method:"POST",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({moves,depth:game.depth}),signal});
-  if(!response.ok) throw Error("Position unavailable");
+    body:JSON.stringify({fen,moves,depth:game.depth}),signal});
+  if(!response.ok) throw Error(response.status===400?"Invalid position. Check the kings, pawns and side to move.":"Position unavailable");
   return response.json();
 }
 async function advance(move){
@@ -98,12 +104,14 @@ async function advance(move){
   render();
   try{
     const moves=game.positions.map(p=>p.move);
-    if(!initial.length) initial=(await post("position",[],signal)).legal;
+    if(!game.root && !initial.length) initial=(await post("position",[],signal)).legal;
+    if(signal.aborted) return;
     while(!finished() && (move || !humanTurn())){
       const engine=!humanTurn();
       let info=null;
       if(engine){
         const reply=await post("engine-move",moves,signal);
+        if(signal.aborted) return;
         move=reply.uci;
         info=reply.info;
       }
@@ -113,7 +121,7 @@ async function advance(move){
       const follow=cursor===end();
       game.positions.push({...result,move,info});
       if(follow) cursor=end();
-      write("current",game);
+      saveGame();
       move=null;
       tone();
       render();
@@ -127,7 +135,7 @@ async function advance(move){
 
 function result(g){
   if(g.resigned) return "You resigned";
-  const last=g.positions.at(-1);
+  const last=g.positions.at(-1) || g.root;
   if(!last || last.result==="*") return "In progress";
   if(last.result==="1/2-1/2") return "Draw";
   return (last.result==="1-0")===(g.side==="w")?"You won":"Engine won";
@@ -139,14 +147,14 @@ function depthOptions(prefix=""){
 }
 function player(side){
   const you=side===game.side;
-  const active=cursor%2===(side==="w"?0:1) && !finished();
+  const active=turnAt(cursor)===side && !finished();
   return `<span class="avatar ${you?"":"bot"}">${icon(you?"user":"bot")}</span>
     ${you ? `You <span class="badge">${side==="w"?"White":"Black"}</span>`
           : `Evergreen <select id="liveDepth" aria-label="Engine depth" title="Depth for the next search. Higher levels take longer.">${depthOptions("Depth ")}</select>`}
     ${active?'<i class="turn"></i>':""}<div class="spacer"></div><span class="clock" title="Unlimited time">${icon("infinity")}</span>`;
 }
 function drawBoard(){
-  const pos=position(), map=squares(pos.fen);
+  const pos=editing?{legal:[]}:position(), map=editing?draft:squares(pos.fen);
   const names={p:"pawn",n:"knight",r:"rook",b:"bishop",k:"king",q:"queen"};
   let html="";
   for(let i=0;i<64;i++){
@@ -156,7 +164,7 @@ function drawBoard(){
     if((j%8+rank)%2) classes.push("dark");
     if(pos.move?.includes(sq)) classes.push("moved");
     if(selected===sq) classes.push("selected");
-    if(pos.check && p===(cursor%2?"k":"K")) classes.push("check");
+    if(pos.check && p===(turnAt(cursor)==="b"?"k":"K")) classes.push("check");
     if(selected && prefs.hints && pos.legal.some(m=>m.startsWith(selected+sq))) classes.push(p?"capture":"target");
     const label=p?(white(p)?"White ":"Black ")+names[p.toLowerCase()]:"empty";
     html+=`<button class="${classes.join(" ")}" data-square="${sq}" aria-label="${sq} ${label}">
@@ -180,10 +188,14 @@ function renderPanel(){
     panel.innerHTML=`<div class="empty">${icon("castle")}<strong>No moves yet</strong>${humanTurn()?"Make your first move to begin.":"Waiting for the opening move."}</div>`;
   }else{
     let html="";
+    const fields=(game.root?.fen || start).split(" ");
+    const firstNumber=Number(fields[5]);
     game.positions.forEach((p,i)=>{
-      if(i%2===0) html+='<div class="row"><span>'+(1+i/2)+'.</span>';
+      const ply=i+(fields[1]==="b"?1:0);
+      if(i===0 || ply%2===0) html+='<div class="row"><span>'+(firstNumber+Math.floor(ply/2))+'.</span>';
+      if(i===0 && ply===1) html+="<span>…</span>";
       html+=`<button data-ply="${i+1}" class="${cursor===i+1?"active":""}">${p.san}</button>`;
-      if(i%2 || i+1===end()) html+="</div>";
+      if(ply%2 || i+1===end()) html+="</div>";
     });
     panel.innerHTML=html;
     const active=panel.querySelector(".active");
@@ -196,24 +208,33 @@ function renderPanel(){
   }
 }
 function render(){
+  $("play").classList.toggle("active",!study);
+  $("analysis").classList.toggle("active",study);
+  $("editor").hidden=!editing;
+  $("matchPanel").hidden=editing;
+  $("studyActions").hidden=!study;
+  $("new").hidden=$("resign").hidden=study;
+  $("mode").textContent=study?"ANALYSIS":"PLAY VS ENGINE";
+  $("sound").innerHTML=icon(prefs.sound?"sound":"mute");
+  $("sound").setAttribute("aria-pressed",prefs.sound);
+  if(editing){drawPalette();drawBoard();return}
   $("top").innerHTML=player(flipped?"w":"b");
   $("bottom").innerHTML=player(flipped?"b":"w");
   $("liveDepth").onchange=e=>{
     game.depth=Number(e.target.value);
-    write("current",game);
+    saveGame();
     renderPanel();
   };
   $("status").textContent=cursor!==end()?"Reviewing":error?"Offline":finished()?result(game):
     !humanTurn()?"Thinking…":latest()?.check?"In check":"Your move";
   $("first").disabled=$("previous").disabled=!cursor;
   $("next").disabled=$("last").disabled=cursor===end();
-  $("undo").disabled=game.resigned || end()<(game.side==="w"?1:2);
+  $("undo").disabled=game.resigned || end()<(game.side===turnAt(0)?1:2);
   $("resign").disabled=!!finished() || !end();
-  $("sound").innerHTML=icon(prefs.sound?"sound":"mute");
-  $("sound").setAttribute("aria-pressed",prefs.sound);
   drawBoard();renderPanel();
 }
 function choose(sq){
+  if(editing) return place(sq);
   if(busy || !humanTurn() || finished() || cursor!==end()) return;
   const legal=position().legal;
   const moves=legal.filter(m=>m.startsWith(selected+sq));
@@ -230,9 +251,10 @@ const board=$("board");
 let drag=null;
 board.onpointerdown=e=>{
   const cell=e.target.closest("[data-square]");
-  if(!cell || e.button!==0 || busy || !humanTurn() || finished() || cursor!==end()) return;
+  if(!cell || e.button!==0) return;
+  if(!editing && (busy || !humanTurn() || finished() || cursor!==end())) return;
   const sq=cell.dataset.square;
-  if(!position().legal.some(m=>m.startsWith(sq))) return;
+  if(editing ? !draft[sq] : !position().legal.some(m=>m.startsWith(sq))) return;
   drag={sq,x:e.clientX,y:e.clientY};
   board.setPointerCapture(e.pointerId);
 };
@@ -240,8 +262,8 @@ board.onpointermove=e=>{
   if(!drag) return;
   const x=e.clientX-drag.x,y=e.clientY-drag.y;
   if(!drag.el && Math.hypot(x,y)>5){
-    selected=drag.sq;drawBoard();
-    drag.el=board.querySelector(`[data-square="${selected}"] .piece`);
+    if(!editing){selected=drag.sq;drawBoard()}
+    drag.el=board.querySelector(`[data-square="${drag.sq}"] .piece`);
     drag.el.style.zIndex=5;
   }
   if(drag.el) drag.el.style.transform=`translate(${x}px,${y}px)`;
@@ -250,6 +272,16 @@ board.onpointercancel=()=>{drag=null;drawBoard()};
 board.onpointerup=e=>{
   if(e.button!==0) return;
   const dest=document.elementFromPoint(e.clientX,e.clientY)?.closest("[data-square]");
+  if(editing && drag?.el){
+    const from=drag.sq;
+    drag=null;
+    if(dest && dest.dataset.square!==from){
+      draft[dest.dataset.square]=draft[from];
+      delete draft[from];
+      changedBoard();
+    }else drawBoard();
+    return;
+  }
   if(drag?.el) drawBoard();
   drag=null;
   if(dest) choose(dest.dataset.square);
@@ -262,9 +294,9 @@ $("panel").onclick=e=>{if(e.target.dataset.ply) view(Number(e.target.dataset.ply
 $("first").onclick=()=>view(0);
 $("previous").onclick=()=>view(cursor-1);
 $("next").onclick=()=>view(cursor+1);
-$("last").onclick=$("play").onclick=()=>view(end());
+$("last").onclick=()=>view(end());
 document.onkeydown=e=>{
-  if(dialog.open) return;
+  if(dialog.open || editing || e.target.tagName==="SELECT") return;
   if(e.key==="ArrowLeft") view(cursor-1);
   if(e.key==="ArrowRight") view(cursor+1);
 };
@@ -274,23 +306,24 @@ $("movesTab").onclick=()=>{stats=false;renderPanel()};
 $("undo").onclick=()=>{
   request?.abort();
   game.positions.splice(end()-(humanTurn()?2:1));
-  write("current",game);
+  saveGame();
   cursor=end(); advance();
 };
 $("resign").onclick=()=>{
   modal("Resign this game?",'<button id="confirm" class="primary">Resign</button>');
   $("confirm").onclick=()=>{
     request?.abort();busy=false;error=false;game.resigned=true;
-    write("current",game);dialog.close();view(end());
+    saveGame();dialog.close();view(end());
   };
 };
 
 function switchGame(next){
+  if(study) leaveStudy(false);
   const saved=read("games",[]).filter(g=>g.date!==next.date);
   if(end()) saved.unshift(game);
   write("games",saved.slice(0,12));
   game=next;
-  write("current",game);
+  saveGame();
   cursor=end(); flipped=game.side==="b"; stats=false;
   dialog.close(); advance();
 }
@@ -332,5 +365,175 @@ $("settings").onclick=()=>{
   }
 };
 $("sound").onclick=()=>{prefs.sound=!prefs.sound;applySettings();tone()};
+
+// Position editor. Keep the FEN counters when importing a game position.
+const presets={
+  start,
+  empty:"8/8/8/8/8/8/8/8 w - - 0 1",
+  mate:"8/8/8/4qk1K/7P/8/8/8 b - - 0 65",
+  queen:"8/2k4q/8/3K4/8/8/8/8 b - - 1 90",
+  rook:"7k/8/8/8/8/8/8/KR6 w - - 0 1"
+};
+let draft={}, tool="", counters=[];
+const rights=[...$("rights").querySelectorAll("input")];
+const home={K:["e1","h1","K","R"],Q:["e1","a1","K","R"],
+            k:["e8","h8","k","r"],q:["e8","a8","k","r"]};
+function snapshot(){
+  return {game,cursor,flipped,stats,editing};
+}
+function stopSearch(){
+  request?.abort();
+  busy=error=false;
+  selected=drag=null;
+}
+function restore(session){
+  ({game,cursor,flipped,stats,editing}=session);
+  if(editing) render();
+  else advance();
+}
+function leaveStudy(resume=true){
+  stopSearch();
+  studySession=snapshot();
+  study=false;
+  history.replaceState(null,"",location.pathname+location.search);
+  if(resume) restore(playSession);
+  else {game=playSession.game;editing=false}
+}
+$("play").onclick=()=>study?leaveStudy():view(end());
+$("analysis").onclick=()=>{
+  if(study) return;
+  stopSearch();
+  playSession={...snapshot(),fen:position().fen};
+  study=true;
+  history.replaceState(null,"","#analysis");
+  if(studySession) return restore(studySession);
+  game=fresh(game.side,game.depth);
+  cursor=0;
+  setup(playSession.fen,"current");
+};
+function setup(fen,preset="custom"){
+  stopSearch();
+  editing=true;
+  tool="";
+  $("studyDepth").innerHTML=depthOptions();
+  $("studySide").value=game.side;
+  loadDraft(fen,preset);
+}
+function loadDraft(fen,preset){
+  const [layout,turn,castle,...rest]=fen.split(" ");
+  draft=squares(layout);
+  counters=rest;
+  $("turn").value=turn;
+  for(const box of rights) box.checked=castle.includes(box.value);
+  $("preset").value=preset;
+  updateDraft();
+  render();
+}
+function updateDraft(){
+  const ranks=[];
+  for(let rank=8;rank>=1;rank--){
+    const row=Array.from("abcdefgh",file=>draft[file+rank] || "1").join("");
+    ranks.push(row.replace(/1+/g,blank=>blank.length));
+  }
+  for(const box of rights){
+    const [king,rook,k,r]=home[box.value];
+    box.disabled=draft[king]!==k || draft[rook]!==r;
+    if(box.disabled) box.checked=false;
+  }
+  const castle=rights.filter(b=>b.checked).map(b=>b.value).join("") || "-";
+  $("fen").value=[ranks.join("/"),$("turn").value,castle,...counters].join(" ");
+  feedback();
+}
+function feedback(message=""){
+  $("feedback").classList.toggle("invalid",!!message);
+  $("feedback").textContent=message || ($("turn").value===$("studySide").value?
+    "You move first.":"Evergreen moves first.");
+}
+function drawPalette(){
+  const labels=["king","queen","rook","bishop","knight","pawn"];
+  for(const id of ["top","bottom"]){
+    const isWhite=(id==="bottom")!==flipped;
+    const pieces=isWhite?"KQRBNP":"kqrbnp";
+    $(id).innerHTML=Array.from(pieces,(p,i)=>
+      `<button class="tool" data-tool="${p}" aria-pressed="${tool===p}" aria-label="Place ${isWhite?"white":"black"} ${labels[i]}">${piece(p)}</button>`).join("")+
+      (id==="top"?`<button data-tool="" aria-pressed="${tool===""}" title="Remove a piece">${icon("close")}Erase</button>`:
+        `<button id="clearBoard">Clear</button>`);
+    $(id).querySelectorAll("[data-tool]").forEach(b=>b.onclick=()=>{
+      tool=b.dataset.tool;
+      drawPalette();
+    });
+  }
+  $("clearBoard").onclick=()=>loadDraft(presets.empty,"empty");
+}
+function place(sq,remove=false){
+  if(!tool || remove || draft[sq]===tool) delete draft[sq];
+  else{
+    if(tool.toLowerCase()==="k"){
+      for(const cell in draft) if(draft[cell]===tool) delete draft[cell];
+    }
+    draft[sq]=tool;
+  }
+  changedBoard();
+}
+function changedBoard(){
+  $("preset").value="custom";
+  counters=["-","0","1"];
+  updateDraft();
+  drawBoard();
+}
+board.oncontextmenu=e=>{
+  if(!editing) return;
+  e.preventDefault();
+  const cell=e.target.closest("[data-square]");
+  if(cell) place(cell.dataset.square,true);
+};
+$("preset").onchange=e=>{
+  const key=e.target.value;
+  if(key==="custom") return;
+  if(["mate","queen","rook"].includes(key)) $("studySide").value=key==="rook"?"b":"w";
+  loadDraft(key==="current"?playSession.fen:presets[key],key);
+};
+$("turn").onchange=()=>{counters[0]="-";updateDraft()};
+$("studySide").onchange=()=>feedback();
+$("rights").onchange=updateDraft;
+$("fen").onfocus=e=>e.target.select();
+$("fen").onkeydown=e=>{if(e.key==="Enter") validateDraft(false)};
+async function validateDraft(play){
+  const fen=$("fen").value.trim();
+  if(!fen) return feedback("Enter a FEN or place pieces on the board.");
+  request?.abort();
+  request=new AbortController();
+  const {signal}=request;
+  try{
+    const root=await post("position",[],signal,fen);
+    if(signal.aborted || fen!==$("fen").value.trim()) return;
+    if(!play) return loadDraft(root.fen,"custom");
+    if(root.result!=="*"){
+      loadDraft(root.fen,"custom");
+      return feedback("Game over — "+root.reason+". Edit the position to play.");
+    }
+    game={...fresh($("studySide").value,Number($("studyDepth").value)),root};
+    startLine();
+  }catch(e){
+    if(!signal.aborted) feedback(e.message);
+  }
+}
+function startLine(){
+  stopSearch();
+  game.positions=[];
+  cursor=0;
+  editing=stats=false;
+  flipped=game.side==="b";
+  advance();
+}
+$("loadFen").onclick=()=>validateDraft(false);
+$("begin").onclick=()=>validateDraft(true);
+$("editPosition").onclick=()=>setup(position().fen);
+$("restartLine").onclick=startLine;
 applySettings();
-advance();
+if(location.hash==="#analysis") $("analysis").click();
+else advance();
+window.addEventListener("hashchange",()=>{
+  if(location.hash==="#analysis") $("analysis").click();
+  else if(study) leaveStudy();
+});
