@@ -50,3 +50,42 @@ class EndgameTests(unittest.TestCase):
     def test_drawing_capture_over_loss(self):
         board = chess.Board("7k/6Q1/8/8/8/8/8/K7 b - - 0 1")
         self.assertEqual(tablebase.tablebase_move_for_root(board).uci(), "h8g7")
+
+class ConversionTests(unittest.TestCase):
+    def setUp(self):
+        from algorithms.transposition import clear
+        clear()
+
+    def test_majority_breakthrough(self):
+        # Preserve recent moves. Returning to d6 repeats the earlier position.
+        board = chess.Board("3B4/6pp/1p1k1p2/p2n1P2/3K2P1/P7/7P/8 b - - 2 44")
+        for san in ("a4", "Kc4", "Kc6", "Kd4"):
+            board.push_san(san)
+        for depth in (4, 5, 6):
+            move, _ = search.search_with_info(board, depth)
+            self.assertEqual(board.san(move), "b5")
+        board.push(move)
+        board.push_san("Kd3")
+        follow, _ = search.search_with_info(board, 4)
+        self.assertEqual(board.san(follow), "b4")
+
+    def test_three_against_three(self):
+        board = chess.Board("8/ppp5/8/PPP5/8/7k/8/6K1 w - - 0 1")
+        for side in (board, board.mirror()):
+            move, _ = search.search_with_info(side, 4)
+            self.assertEqual(side.san(move), "b6" if side.turn else "b3")
+
+    def test_tempo_in_pawn_race(self):
+        from algorithms.evaluation import static_score
+        board = chess.Board("8/8/P2k4/8/8/8/8/7K w - - 0 1")
+        ahead = static_score(board)
+        board.turn = chess.BLACK
+        self.assertGreater(ahead - static_score(board), 300)
+        self.assertEqual(static_score(board), -static_score(board.mirror()))
+
+    def test_search_sees_draw_after_simplification(self):
+        # Black can take the pawn, but two knights cannot force mate here.
+        board = chess.Board("7k/8/8/8/2P5/8/3n1n1K/8 b - - 0 1")
+        self.assertTrue(board.is_valid())
+        board.push_san("Nxc4")
+        self.assertEqual(search.quiescence(board, -100000, 100000, 1, search.SearchStats()), 0)

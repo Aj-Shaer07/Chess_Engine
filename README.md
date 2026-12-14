@@ -18,6 +18,14 @@ Open [Analysis](http://127.0.0.1:8127/#analysis) to experiment without changing 
 
 Set **To move**, **Play as**, depth and castling rights. Choose opposite colors for the first two settings to have Evergreen move first. Click **Play position**. Use **Edit position** to branch from a reviewed move, or **Restart** to replay the setup. The analysis session stays in memory until the page reloads.
 
+## Endgame benchmark
+
+Select **Pawn breakthrough** in Analysis to test Black after 46.Kd4. With depth 4, the engine found 46...b5 and played 47...b4 against 47.Ba5 in a replay with the preceding moves.
+
+Run `python match.py --endgames --ms 300 --workers 10 --output rematch-endgames.pgn` to compare against revision `b32fc16`. Both engines play both colors in 16 positions and use the same four-piece root tables. Search time is limited per move. In the [recorded games](endgames-300.pgn) the new engine scored 14 wins, 8 draws and 10 losses. One draw reached the 200-ply limit. Mean completed search depth excluding table moves was 4.63 for the new version and 5.18 for the previous version. Neither needed fallback moves.
+
+These positions include development examples. The results describe this endgame suite and do not estimate overall Elo.
+
 ## Engine comparison
 
 Run the tests and a fresh match from the repository root with Python, python-chess and Git installed.

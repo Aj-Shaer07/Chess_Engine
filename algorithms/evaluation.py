@@ -213,7 +213,14 @@ def _pawn_score(color, pawns, enemy):
         file = chess.BB_FILES[sq & 7]
         adjacent = _ADJ[sq & 7]
         front = _FRONT[color][sq]
-        if not pawns & adjacent:
+        rank = rel >> 3
+        # A phalanx can trade one pawn to free its neighbour. A pawn
+        # facing a single enemy on an adjacent file can do the same
+        # when backed by a pawn on that file.
+        neighbours = adjacent & pawns
+        if neighbours & chess.BB_RANKS[sq >> 3]:
+            eg += 3 * rank
+        if not neighbours:
             mg -= 11
             eg -= 15
         if pawns & file & front:
@@ -222,7 +229,19 @@ def _pawn_score(color, pawns, enemy):
         elif not enemy & (file | adjacent) & front:
             passed |= chess.BB_SQUARES[sq]
             mg += _PASS_MG[rel >> 3]
-            eg += _PASS_EG[rel >> 3]
+            eg += _PASS_EG[rank]
+        elif not enemy & file & front:
+            sentries = enemy & adjacent & front
+            if (chess.popcount(sentries) == 1
+                    and neighbours & chess.BB_FILES[chess.lsb(sentries) & 7]):
+                eg += (0, 4, 10, 28, 52, 78, 0, 0)[rank]
+                # Connected pawns can force an exchange on the next
+                # advance if the lone sentry must give up its file.
+                if chess.BB_PAWN_ATTACKS[color][sq] & pawns:
+                    eg += 7 * rank
+        elif rank >= 5:
+            # The base table assumes that far-advanced pawns can run.
+            eg -= EG_PAWN_TABLE[rel] // 2
     support = chess.popcount(attacks & pawns)
     return mg + 6 * support, eg + 8 * support, attacks, passed
 
@@ -230,6 +249,11 @@ def _pawn_score(color, pawns, enemy):
 # Mobility weights and king attack units by piece type.
 _MOBILITY = ((0, 0, 0), (0, 0, 0), (4, 4, 2), (4, 5, 2),
              (2, 4, 3), (1, 2, 5))
+
+
+# King distances are used repeatedly for every passer and pawn race.
+_DISTANCE = tuple(tuple(chess.square_distance(a, b) for b in chess.SQUARES)
+                  for a in chess.SQUARES)
 
 
 def static_score(board):
@@ -241,11 +265,13 @@ def static_score(board):
     phase = min(TOTAL_PHASE, chess.popcount(board.knights | board.bishops)
                 + 2 * chess.popcount(board.rooks) + 4 * chess.popcount(board.queens))
     total = 0
+    race = [99, 99] if phase == 0 else None
     for color, sign in ((True, 1), (False, -1)):
         own = board.occupied_co[color]
         pawns = own & board.pawns
         king = kings[color]
         target = kings[not color]
+        friendly, enemy = _DISTANCE[king], _DISTANCE[target]
         zone = chess.BB_KING_ATTACKS[target] | chess.BB_SQUARES[target]
         mg, eg, attacks, passed = structure[color]
         safe = ~(own | structure[not color][2])
@@ -258,12 +284,60 @@ def static_score(board):
             eg += 47
         for sq in chess.scan_forward(passed):
             block = sq + (8 if color else -8)
-            eg += (sq ^ flip) // 8 * 3 * (
-                chess.square_distance(target, block) - chess.square_distance(king, block))
+            rank = (sq ^ flip) >> 3
+            eg += rank * 3 * (
+                enemy[block] - friendly[block])
+            file = chess.BB_FILES[sq & 7]
+            path = file & _FRONT[color][sq]
+            if (phase == 0 and enemy[block] <= 1 and friendly[block] > 1
+                    and not attacks & (chess.BB_SQUARES[block] | chess.BB_SQUARES[sq])):
+                # A lone pawn can't promote into the defending king. Cancel
+                # the advancement premium, keeping its material value.
+                eg -= _PASS_EG[rank] + max(0, EG_PAWN_TABLE[sq ^ flip])
+            if attacks & chess.BB_SQUARES[sq]:
+                eg += 6 * rank
+            if passed & _ADJ[sq & 7]:
+                eg += 4 * rank
             if board.occupied & chess.BB_SQUARES[block]:
-                eg -= 14
+                eg -= rank * 9
+            elif not board.occupied & path:
+                # Count the initial double step and the defender's tempo.
+                # The king can still capture immediately after promotion.
+                moves = min(5, 7 - rank)
+                goal = (sq & 7) + (56 if color else 0)
+                lead = enemy[goal] - moves - (board.turn != color)
+                if phase == 0:
+                    if lead > 0:
+                        race[color] = min(race[color], moves * 2 - (board.turn == color))
+                    elif enemy[goal] < friendly[goal] and not attacks & chess.BB_SQUARES[sq]:
+                        # Advancing an unsupported pawn towards the defending
+                        # king can lose it. Retain its value if escorted.
+                        eg -= rank * min(12, 4 * (friendly[goal] - enemy[goal]))
+                if rank >= 3 and not board.is_attacked_by(not color, block):
+                    eg += 7 * rank
+                    if 0 < phase <= 3 and enemy[goal] > moves and not board.is_attacked_by(not color, goal):
+                        eg += 5 * rank * min(enemy[goal] - moves, 3)
             if own & board.rooks & chess.BB_FILES[sq & 7] & _FRONT[not color][sq]:
                 eg += 23
+
+        if phase == 0:
+            # A home pawn with both advances available holds a spare
+            # tempo for obtaining the opposition in king endings.
+            home = pawns & (chess.BB_RANK_2 if color else chess.BB_RANK_7)
+            shift = 8 if color else -8
+            for sq in chess.scan_forward(home):
+                if not board.occupied & (chess.BB_SQUARES[sq + shift] |
+                                         chess.BB_SQUARES[sq + 2 * shift]):
+                    eg += 12
+            # Kings are the only pieces left to attack and defend pawns.
+            for sq in chess.scan_forward(pawns):
+                distance = enemy[sq]
+                eg += 4 * (distance - friendly[sq])
+                if (passed & chess.BB_SQUARES[sq] and distance <= 2
+                        and _FRONT[color][sq] & chess.BB_SQUARES[target]):
+                    eg -= 7 * ((sq ^ flip) >> 3)
+            total += sign * eg * TOTAL_PHASE
+            continue
 
         pressure = chess.popcount(attacks & zone)
         for pt, mask in ((chess.KNIGHT, board.knights), (chess.BISHOP, board.bishops),
@@ -275,6 +349,16 @@ def static_score(board):
                 pressure += units * chess.popcount(moves & zone)
                 mg += MG_VALUE[pt] + MG_PST[pt][sq ^ flip] + mw * mobility
                 eg += EG_VALUE[pt] + EG_PST[pt][sq ^ flip] + ew * mobility
+                if pt == chess.BISHOP and phase <= 6:
+                    same = (chess.BB_LIGHT_SQUARES if chess.BB_SQUARES[sq] & chess.BB_LIGHT_SQUARES
+                            else chess.BB_DARK_SQUARES)
+                    eg -= 6 * chess.popcount(pawns & same)
+                elif pt == chess.KNIGHT and phase <= 6:
+                    # Stable outposts and blockades are valuable to a knight.
+                    if attacks & chess.BB_SQUARES[sq] and (sq ^ flip) >= 24:
+                        eg += 17
+                    if structure[not color][3] & chess.BB_FILES[sq & 7] & _FRONT[color][sq]:
+                        eg += 24
                 if pt == chess.ROOK:
                     file = chess.BB_FILES[sq & 7]
                     if not pawns & file:
@@ -292,6 +376,9 @@ def static_score(board):
         total += sign * (mg * phase + eg * (TOTAL_PHASE - phase))
 
     score = int(total / TOTAL_PHASE) + (10 if board.turn else -10)
+    # Near-simultaneous promotions need search to resolve checks.
+    if race and abs(race[0] - race[1]) > 2:
+        score += 350 if race[1] < race[0] else -350
     if board.halfmove_clock > 60:
         score = int(score * max(0, 100 - board.halfmove_clock) / 40)
     return score

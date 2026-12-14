@@ -10,7 +10,7 @@ from time import perf_counter
 import chess
 import chess.pgn
 
-from algorithms import search, transposition
+from algorithms import search, transposition, tablebase
 
 BASE = "f44ab09115b9ee00f5ab7b9a2d1f6f8fc3f6247e"
 OPENINGS = [
@@ -29,14 +29,37 @@ OPENINGS = [
 ]
 
 
-def snapshot(folder):
+# Before the pawn and minor-piece endgame changes. The first position
+# is the missed breakthrough. The remaining positions are separate tests.
+ENDGAME_BASE = "b32fc16134ad0e142dc75e1b552651e777dc0665"
+ENDGAMES = [
+    "3B4/6pp/1pk2p2/3n1P2/p2K2P1/P7/7P/8 b - - 3 46",
+    "8/ppp5/8/PPP5/8/7k/8/6K1 w - - 0 1",
+    "8/8/4k3/1p4pp/1P2K3/6PP/8/8 w - - 0 1",
+    "8/5pk1/p5p1/1p1n3p/7P/P2B2P1/1P3P2/4K3 w - - 0 1",
+    "8/6p1/3k1p1p/p3n3/2B1P3/1P3P2/P5PP/4K3 b - - 0 1",
+    "8/5k2/2p2pp1/1p5p/1P1N3P/2P2KP1/5P2/3b4 w - - 0 1",
+    "8/5pk1/2p2np1/7p/1P5P/P2B1P2/4K1P1/8 w - - 0 1",
+    "8/2k5/1p3p2/2p1p2p/P1P1P2P/2K2P2/8/8 b - - 0 1",
+    "8/6k1/5pp1/7p/2P4P/1P3KP1/8/8 w - - 0 1",
+    "8/3k4/1p3pp1/p7/P2P4/4K1P1/1P6/8 b - - 0 1",
+    "8/pp3k2/4np2/4p3/4P3/5K2/PP3B2/8 w - - 0 1",
+    "8/2p2pk1/1p1b2p1/7p/3N3P/1P2K1P1/P4P2/8 w - - 0 1",
+    "8/3k2p1/1p1n1p2/p2P4/4B3/3K2P1/1P5P/8 b - - 0 1",
+    "8/1p4p1/p1k5/4P2p/3K3P/6P1/P7/8 w - - 0 1",
+    "8/3k4/3P2p1/5p1p/7P/4K1P1/1P6/8 b - - 0 1",
+    "8/pp5p/3k2p1/4n3/2BK3P/6P1/PP6/8 w - - 0 1",
+]
+
+
+def snapshot(folder, revision=BASE):
     # Give the old code a private package so its TT and evaluation stay isolated.
     package = Path(folder) / "original"
     package.mkdir()
     for name in ("__init__", "evaluation", "move_generation", "move_ordering",
                  "search", "transposition"):
         source = subprocess.check_output(
-            ["git", "show", f"{BASE}:algorithms/{name}.py"], cwd=Path(__file__).parent)
+            ["git", "show", f"{revision}:algorithms/{name}.py"], cwd=Path(__file__).parent)
         (package / f"{name}.py").write_bytes(source.replace(b"from algorithms.", b"from original."))
 
 
@@ -76,13 +99,16 @@ def timed_move(engine, board, seconds):
 
 
 def play(job):
-    index, ms = job
+    index, ms, endings = job
     from original import search as baseline, transposition as old_tt
     transposition.clear()
     old_tt.clear()
-    board = chess.Board()
-    for san in OPENINGS[index // 2].split():
-        board.push_san(san)
+    if endings:
+        board = chess.Board(ENDGAMES[index // 2])
+    else:
+        board = chess.Board()
+        for san in OPENINGS[index // 2].split():
+            board.push_san(san)
     new_white = index % 2 == 0
     names = ("Original", "New")
     depths = [[], []]
@@ -90,9 +116,13 @@ def play(job):
         if board.is_game_over() or board.is_repetition(3) or board.halfmove_clock >= 100:
             break
         new = board.turn == new_white
-        move, depth = timed_move(search if new else baseline, board, ms / 1000)
+        # Both revisions use identical root tables. Play those moves to
+        # completion instead of timing searches the app would bypass.
+        move = tablebase.tablebase_move_for_root(board) if endings else None
+        if move is None:
+            move, depth = timed_move(search if new else baseline, board, ms / 1000)
+            depths[new].append(depth)
         assert move in board.legal_moves
-        depths[new].append(depth)
         board.push(move)
     outcome = board.outcome()
     result = outcome.result() if outcome else "1/2-1/2"
@@ -101,13 +131,15 @@ def play(job):
     game = chess.pgn.Game.from_board(board)
     game.headers.update(Event="Engine comparison", Round=str(index + 1),
                         White=names[new_white], Black=names[not new_white],
-                        Result=result, Termination=reason, MoveTimeMs=str(ms), Baseline=BASE)
+                        Result=result, Termination=reason, MoveTimeMs=str(ms), Baseline=ENDGAME_BASE if endings else BASE)
     points = 0.5 if not outcome or outcome.winner is None else int(outcome.winner == new_white)
     return points, str(game), depths, reason
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--endgames", action="store_true",
+                        help="Compare paired endings with the pre-endgame revision")
     parser.add_argument("--ms", type=int, default=150)
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--output", default="match.pgn")
@@ -117,9 +149,10 @@ def main():
     results = []
     depths = [[], []]
     with tempfile.TemporaryDirectory() as folder:
-        snapshot(folder)
+        snapshot(folder, ENDGAME_BASE if args.endgames else BASE)
         sys.path.insert(0, folder)
-        jobs = [(i, args.ms) for i in range(2 * len(OPENINGS))]
+        starts = ENDGAMES if args.endgames else OPENINGS
+        jobs = [(i, args.ms, args.endgames) for i in range(2 * len(starts))]
         with ProcessPoolExecutor(args.workers) as pool, open(args.output, "x", encoding="utf8") as out:
             for score, game, samples, reason in pool.map(play, jobs):
                 print(game, file=out, end="\n\n", flush=True)

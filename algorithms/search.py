@@ -1,7 +1,8 @@
 import chess
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
+from algorithms.tablebase import probe_wdl
 from algorithms.evaluation import static_score, MATE_SCORE
 from algorithms.move_generation import generate_legal_moves
 from algorithms.move_ordering import order_moves
@@ -29,6 +30,22 @@ class SearchStats:
     max_ply: int = 0        # normal search ply reached
     max_qply: int = 0       # quiescence ply reached
 
+    # Search-local cache. Evaluation depends on piece placement, tempo
+    # and clock decay, but not on castling rights or en passant.
+    _scores: dict = field(default_factory=dict, repr=False)
+
+    def stand_pat(self, board):
+        key = (board.pawns, board.knights, board.bishops, board.rooks,
+               board.queens, board.kings, board.occupied_co[1], board.turn,
+               board.halfmove_clock if board.halfmove_clock > 60 else 0)
+        value = self._scores.get(key)
+        if value is None:
+            value = static_score(board) * (1 if board.turn else -1)
+            if len(self._scores) >= 32768:
+                self._scores.clear()
+            self._scores[key] = value
+        return value
+
 
 # -------------------------------------------------
 # QUIESCENCE SEARCH (NEGAMAX)
@@ -43,6 +60,11 @@ def quiescence(board, alpha, beta, ply, stats: SearchStats):
     if ply > stats.max_qply:
         stats.max_qply = ply
 
+    if ply and not board.halfmove_clock and chess.popcount(board.occupied) <= 4:
+        exact = _table_score(board, ply)
+        if exact is not None:
+            return exact
+
     in_check = board.is_check()
     if in_check:
         moves = list(board.generate_legal_moves())
@@ -55,7 +77,7 @@ def quiescence(board, alpha, beta, ply, stats: SearchStats):
         # promotions as well as captures, including en passant.
         if not any(board.generate_legal_moves()):
             return 0
-        stand_pat = static_score(board) * (1 if board.turn else -1)
+        stand_pat = stats.stand_pat(board)
         if stand_pat >= beta:
             return stand_pat
         alpha = max(alpha, stand_pat)
@@ -106,6 +128,11 @@ def negamax(board, depth, alpha, beta, ply, check_ext_used, stats,
             return -MATE_SCORE + ply, None
         return 0, None
 
+    if ply and not board.halfmove_clock and chess.popcount(board.occupied) <= 4:
+        exact = _table_score(board, ply)
+        if exact is not None:
+            return exact, None
+
     cached = lookup(board, depth, alpha, beta, stats=stats, ply=ply)
     if cached is not None:
         return cached
@@ -113,9 +140,12 @@ def negamax(board, depth, alpha, beta, ply, check_ext_used, stats,
     original_alpha = alpha
     tt_move = probe_move(board)
 
+    # A pass can be an advantage in a sparse ending (zugzwang).
+    sparse = not (board.rooks | board.queens) and chess.popcount(board.occupied) <= 14
+
     # ── Null Move Pruning ──
     # Skip when: in check, at root, low depth, or very few pieces (zugzwang risk)
-    if (not in_check and depth >= 3 and ply > 0 and beta == alpha + 1
+    if (not sparse and not in_check and depth >= 3 and ply > 0 and beta == alpha + 1
             and board.peek() and abs(beta) < MATE_SCORE - 1000
             and _has_non_pawn_material(board)):
         board.push(chess.Move.null())
@@ -144,15 +174,23 @@ def negamax(board, depth, alpha, beta, ply, check_ext_used, stats,
 
     for move in moves:
         is_capture = board.is_capture(move)
+        pawn_push = sparse and bool(board.pawns & chess.BB_SQUARES[move.from_square])
+        pawn_rank = (move.to_square ^ (0 if board.turn else 56)) >> 3 if pawn_push else 0
 
         board.push(move)
 
         new_depth = depth - 1
         new_ext = check_ext_used
 
-        # ── Check extension ──
+        # Share the extension budget with advanced pawn threats. Searching
+        # the reply matters even when the promotion square is still empty.
         gives_check = board.is_check()
-        if gives_check and check_ext_used < MAX_CHECK_EXTENSIONS:
+        advanced = pawn_rank >= 5 and not is_capture
+        lever = (pawn_rank == 4 and not is_capture and check_ext_used == 0
+                 and chess.BB_PAWN_ATTACKS[not board.turn][move.to_square]
+                 & board.pawns & board.occupied_co[board.turn])
+        if ((gives_check and check_ext_used < MAX_CHECK_EXTENSIONS)
+                or lever or (advanced and not move.promotion and check_ext_used < 2)):
             new_depth = depth  # don't reduce depth if extending
             new_ext += 1
 
@@ -168,10 +206,10 @@ def negamax(board, depth, alpha, beta, ply, check_ext_used, stats,
             if (moves_searched >= LMR_FULL_DEPTH_MOVES
                     and depth >= LMR_REDUCTION_LIMIT
                     and not in_check and not gives_check
-                    and not is_capture
+                    and (not sparse or (ply and pawn_rank < 3)) and not is_capture
                     and not move.promotion):
                 reduction = 1
-                if moves_searched >= 10 and depth >= 5:
+                if not sparse and moves_searched >= 10 and depth >= 5:
                     reduction = 2
 
             # Zero-window search (PVS) with possible LMR
@@ -219,6 +257,19 @@ def negamax(board, depth, alpha, beta, ply, check_ext_used, stats,
 
     store(board, depth, best_value, best_move, original_alpha, beta, ply=ply)
     return best_value, best_move
+
+
+def _table_score(board, ply):
+    # A capture into a solved ending resets the clock. Keep mate scores
+    # above table wins and never treat a cursed win as a forced win.
+    if board.is_checkmate():
+        return -MATE_SCORE + ply
+    wdl = probe_wdl(board)
+    if wdl is None:
+        return None
+    if abs(wdl) < 2:
+        return 0
+    return 20000 if wdl > 0 else -20000
 
 
 def _draw(board, ply):
@@ -305,6 +356,7 @@ def iterative_deepening(board, max_depth, engine_is_black=True):
         if abs(value) >= MATE_SCORE - depth:
             break
 
+    stats._scores.clear()
     elapsed = time.time() - start
 
     # Convert negamax score back to White-positive convention for display
