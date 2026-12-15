@@ -58,11 +58,12 @@ struct Engine {
     Table table;
     std::mutex mutex;
     Engine(py::object module, bool improved) : w(load_weights(module)) { w.improved = improved; }
-    py::dict run(py::object board, int depth, py::object poll, py::object probe) {
+    py::dict run(py::object board, int depth, py::object poll, py::object probe, int localPieces) {
         if (depth < 1 || depth > 16)
             throw py::value_error("Invalid search depth");
         Board root = checked(board);
         Search s(w, table);
+        s.localPieces = std::clamp(localPieces, 0, 6);
         auto copy = board.attr("copy")();
         while (py::len(copy.attr("move_stack")) && s.past.size() < size_t(root.clock)) {
             auto m = copy.attr("pop")();
@@ -112,7 +113,8 @@ struct Engine {
 PYBIND11_MODULE(_evergreen, m) {
     py::class_<Engine>(m, "Engine", py::module_local())
         .def(py::init<py::object, bool>(), py::arg("module"), py::arg("improved") = true)
-        .def("search", &Engine::run)
+        .def("search", &Engine::run, py::arg("board"), py::arg("depth"), py::arg("poll"),
+             py::arg("probe"), py::arg("local_pieces") = 4)
         .def("evaluate", [](Engine &e, py::object board) { return evaluate(checked(board), e.w); })
         .def("legal",
              [](Engine &, py::object board) {

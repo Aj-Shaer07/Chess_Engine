@@ -24,7 +24,7 @@ engine = None if os.environ.get("EVERGREEN_ENGINE") == "python" else new_engine(
 
 
 def probe(pieces, white, turn, ep):
-    """Reuse the same Syzygy reader for captures into four-piece endings."""
+    """Reuse the same Syzygy reader for local probes during search."""
     board = chess.Board(None)
     board.turn = turn
     board.ep_square = None if ep < 0 else ep
@@ -40,7 +40,9 @@ def run(board, depth, cancelled=None, *, instance=None):
             raise search.SearchStopped
 
     backend = instance if instance is not None else engine
-    info = backend.search(board, depth, poll if cancelled else None, probe)
+    # Saved four-piece builds used in paired matches take only four arguments.
+    limits = (tablebase.LOCAL_PIECES,) if tablebase.LOCAL_PIECES > 4 else ()
+    info = backend.search(board, depth, poll if cancelled else None, probe, *limits)
     uci = info.pop("uci")
     move = None if uci == "0000" else chess.Move.from_uci(uci)
     if move and not board.is_legal(move):

@@ -63,6 +63,7 @@ struct Result {
     Move move;
 };
 struct Search {
+    int localPieces = 4;
     const Weights &w;
     Table &table;
     Stats stats;
@@ -148,7 +149,7 @@ struct Search {
         return value;
     }
     int tactical(const Board &b, int alpha, int beta, int ply) {
-        if (ply && !b.clock && count(b.all()) <= 4) {
+        if (ply && !b.clock && count(b.all()) <= localPieces) {
             int exact = tableScore(b, ply);
             if (exact != Infinity)
                 return exact;
@@ -192,7 +193,7 @@ struct Search {
         bool check = b.check();
         if (draw(b, ply))
             return {check && b.moves(false, true).empty() ? -Mate + ply : 0, {}};
-        if (ply && !b.clock && count(b.all()) <= 4) {
+        if (ply && !b.clock && count(b.all()) <= localPieces) {
             int exact = tableScore(b, ply);
             if (exact != Infinity)
                 return {exact, {}};

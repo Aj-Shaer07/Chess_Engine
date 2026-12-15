@@ -1,5 +1,7 @@
 """Exercise the same root move selection used by the website and desktop UI."""
+import json
 import unittest
+from unittest.mock import patch
 
 import chess
 
@@ -123,3 +125,54 @@ class DefensiveEndgameTests(unittest.TestCase):
         board = chess.Board("8/5p2/2p1p1p1/2K1P3/k4P1p/2P5/5P1P/8 w - - 0 28")
         self.assertEqual(static_score(board), -static_score(board.mirror()))
         self.check_choices(board.fen(), {"Kxc6", "Kd6"}, depths=(4,))
+
+
+class ExtendedTableTests(unittest.TestCase):
+    def setUp(self):
+        self.board = chess.Board("8/8/8/4k2p/8/4K2P/4R3/6r1 w - - 0 1")
+        tablebase._fetch.cache_clear()
+        self.addCleanup(tablebase._fetch.cache_clear)
+        for name, value in (("ONLINE", True), ("_retry_after", 0), ("LOCAL_PIECES", 4)):
+            self._patch(name, value)
+        self.http = self._patch("urlopen")
+
+    def _patch(self, name, *args):
+        change = patch.object(tablebase, name, *args)
+        self.addCleanup(change.stop)
+        return change.start()
+
+    def test_exact_move_and_cache(self):
+        for pieces in (6, 5):
+            if pieces == 5:
+                self.board.remove_piece_at(chess.H5)
+            rows = [dict(uci=m.uci(), category="loss" if m.uci() == "e3f2" else "draw", dtz=-2)
+                    for m in self.board.legal_moves]
+            self.http.return_value.__enter__.return_value.read.return_value = json.dumps(dict(moves=rows))
+            for _ in range(2):
+                before = self.board.fen()
+                move, info = search.search_with_info(self.board, 6)
+                self.assertEqual(move.uci(), "e3f2")
+                self.assertEqual(info["depth"], 0)
+                self.assertEqual(self.board.fen(), before)
+        self.assertEqual(self.http.call_count, 2)
+
+    def test_probe_boundaries(self):
+        self.assertIsNone(tablebase.probe_wdl(self.board))
+        self.board.set_piece_at(chess.A2, chess.Piece.from_symbol("P"))
+        self.assertIsNone(tablebase.tablebase_move_for_root(self.board))
+        castle = chess.Board("4k3/8/8/8/8/8/p6P/4K2R w K - 0 1")
+        self.assertIsNone(tablebase.tablebase_move_for_root(castle))
+        self.assertIsNotNone(tablebase.tablebase_move_for_root(chess.Board("7k/8/8/8/8/8/8/KQ6 w - - 0 1")))
+        self.http.assert_not_called()
+
+    def test_incomplete_data_and_timeout(self):
+        self.http.return_value.__enter__.return_value.read.return_value = '{"moves":[]}'
+        self.assertIsNone(tablebase.tablebase_move_for_root(self.board))
+        tablebase._fetch.cache_clear()
+        self.http.side_effect = TimeoutError()
+        with patch("algorithms.native.run") as backend:
+            backend.return_value = (None, {})
+            search.search_with_info(self.board, 6, backend=backend)
+            backend.assert_called_once_with(self.board, 6, None)
+        self.assertIsNone(tablebase.tablebase_move_for_root(self.board))
+        self.assertEqual(self.http.call_count, 2)

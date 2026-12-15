@@ -3,7 +3,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
-from algorithms.tablebase import probe_wdl
+from algorithms.tablebase import LOCAL_PIECES, probe_wdl, tablebase_move_for_root
 from algorithms.evaluation import static_score, MATE_SCORE
 from algorithms.move_generation import generate_legal_moves
 from algorithms.move_ordering import order_moves
@@ -108,7 +108,7 @@ def quiescence(board, alpha, beta, ply, stats: SearchStats):
 
 
 def _tactical_score(board, alpha, beta, ply, stats):
-    if ply and not board.halfmove_clock and chess.popcount(board.occupied) <= 4:
+    if ply and not board.halfmove_clock and chess.popcount(board.occupied) <= LOCAL_PIECES:
         exact = _table_score(board, ply)
         if exact is not None:
             return exact
@@ -191,7 +191,7 @@ def negamax(board, depth, alpha, beta, ply, check_ext_used, stats,
             return -MATE_SCORE + ply, None
         return 0, None
 
-    if ply and not board.halfmove_clock and chess.popcount(board.occupied) <= 4:
+    if ply and not board.halfmove_clock and chess.popcount(board.occupied) <= LOCAL_PIECES:
         exact = _table_score(board, ply)
         if exact is not None:
             return exact, None
@@ -497,35 +497,15 @@ def search_with_info(board, max_depth, engine_is_black=True, *, cancelled=None, 
                 }
                 return forced, info
 
-    # Check Syzygy tablebase at root for positions with <= 4 pieces
-    try:
-        from algorithms import tablebase
-    except Exception:
-        tablebase = None
-
-    if tablebase is not None and tablebase.is_tablebase_loaded():
-        try:
-            tb_move = tablebase.tablebase_move_for_root(board)
-        except Exception:
-            tb_move = None
-        if tb_move is not None:
-            info = {
-                "move": tb_move,
-                "eval_cp": 0,
-                "depth": 0,
-                "time_ms": 0,
-
-                "nodes": 0,
-                "qnodes": 0,
-                "cutoffs": 0,
-
-                "tt_hits": 0,
-                "tt_probes": 0,
-
-                "max_ply": 0,
-                "max_qply": 0,
-            }
-            return tb_move, info
+    started = time.perf_counter()
+    tb_move = tablebase_move_for_root(board)
+    if tb_move is not None:
+        return tb_move, {
+            "move": tb_move, "eval_cp": 0, "depth": 0,
+            "time_ms": int((time.perf_counter() - started) * 1000),
+            "nodes": 0, "qnodes": 0, "cutoffs": 0, "tt_hits": 0,
+            "tt_probes": 0, "max_ply": 0, "max_qply": 0,
+        }
 
     if backend is not None:
         return backend(board, max_depth, cancelled)

@@ -79,6 +79,16 @@ class NativeTests(unittest.TestCase):
 
 @unittest.skipUnless(native._evergreen, "build the native extension to run strength tests")
 class ImprovedEngineTests(unittest.TestCase):
+    def test_local_six_piece_search_probe(self):
+        board = chess.Board("8/8/8/4k2p/8/4K2P/4R3/6r1 w - - 0 1")
+        seen = set()
+
+        def record(pieces, white, turn, ep):
+            seen.add(sum(mask.bit_count() for mask in pieces))
+
+        native.new_engine().search(board, 2, None, record, 6)
+        self.assertIn(6, seen)
+
     def test_no_fallback_on_repetition(self):
         board = chess.Board()
         for san in "Nf3 Nf6 Ng1 Ng8".split() * 2:

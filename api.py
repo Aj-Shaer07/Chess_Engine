@@ -113,6 +113,8 @@ def health() -> Dict[str, Any]:
         "status": "ok",
         "engine": "cpp" if native.engine else "python",
         "tablebase_loaded": tablebase.is_tablebase_loaded(),
+        "tablebase_local_max": tablebase.LOCAL_PIECES,
+        "tablebase_online_enabled": tablebase.ONLINE,
         "opening_book_loaded": openingbook.is_book_loaded(),
     }
 

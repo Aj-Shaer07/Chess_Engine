@@ -16,6 +16,12 @@ Premoves are on by default in Play and Analysis. Click or drag during the engine
 
 FastAPI serves the website from `web/` without a frontend build. The [API docs](http://127.0.0.1:8127/docs) describe the legal position and engine move endpoints. Run from the repository root so the engine can find the Syzygy files.
 
+## Endgame tables
+
+Evergreen checks positions with up to six pieces including kings, provided castling rights are gone. Three- and four-piece Syzygy tables ship with the app. To use larger local tables, place WDL and DTZ files in `data/syzygy/5/` and `data/syzygy/6/` and restart. Only local tables are used inside the search.
+
+For missing five- and six-piece positions the server sends the current FEN (without game history, with the move number normalized) to [Lichess](https://github.com/lichess-org/lila-tablebase) over HTTPS. Set `EVERGREEN_ONLINE_TABLEBASE=0` to disable this. The server caches successful responses and falls back to the selected depth on a timeout, missing data or service error. The `/health` endpoint reports the largest local material count and whether online lookup is enabled.
+
 ## C++ search
 
 Play and Analysis use the same native engine. Python handles request validation, the opening book, Syzygy probes, game state and notation. C++ handles search, move generation, ordering, the transposition table and evaluation. It reads the base numeric tables from `algorithms/evaluation.py` at startup. Restart the server after changing the tables.
