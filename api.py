@@ -74,21 +74,12 @@ def _run_search(board: chess.Board, depth: int, cancelled=None) -> Dict[str, Any
         )
 
     if move is None:
-        return {
-            "uci": None,
-            "san": None,
-            "fen": board.fen(),
-            "turn": "white" if board.turn == chess.WHITE else "black",
-            "is_check": board.is_check(),
-            "is_game_over": board.is_game_over(),
-            "result": board.result() if board.is_game_over() else "*",
-            "info": None,
-        }
+        raise RuntimeError("Engine returned no move in an ongoing game")
 
     san = board.san(move)
     uci = move.uci()
     board.push(move)
-    outcome = board.outcome()
+    outcome = engine_search.game_outcome(board)
 
     return {
         "uci": uci,
@@ -142,6 +133,8 @@ def replay(req: EngineMoveRequest) -> chess.Board:
             raise HTTPException(
                 status_code=400, detail=f"Invalid UCI move '{uci_str}': {exc}"
             )
+        # Older clients could continue past a claimable draw. Accept their
+        # legal histories and apply our auto-claim policy to the final position.
         if board.is_game_over() or move not in board.legal_moves:
             raise HTTPException(status_code=400, detail=f"Illegal move '{uci_str}'")
         board.push(move)
@@ -159,7 +152,7 @@ def premove_options(board: chess.Board) -> List[str]:
     for move in board.generate_legal_moves():
         board.push(move)
         try:
-            if not board.is_game_over():
+            if not engine_search.game_outcome(board):
                 replies.update(reply.uci() for reply in board.generate_legal_moves())
         finally:
             board.pop()
@@ -175,14 +168,14 @@ def position(req: PositionRequest):
         last = board.pop()
         san = board.san(last)
         board.push(last)
-    outcome = board.outcome()
+    outcome = engine_search.game_outcome(board)
     result = {
         "fen": board.fen(),
         "san": san,
         "legal": [] if outcome else [move.uci() for move in board.legal_moves],
         "check": board.is_check(),
         "draw_on_timeout": board.has_insufficient_material(not board.turn),
-        "result": board.result(),
+        "result": outcome.result() if outcome else "*",
         "reason": outcome.termination.name.lower().replace("_", " ") if outcome else "",
     }
     if isinstance(req, PositionRequest) and req.include_premoves:
@@ -193,7 +186,8 @@ def position(req: PositionRequest):
 @app.post("/api/engine-move", response_model=EngineMoveResponse)
 async def engine_move(req: EngineMoveRequest, request: Request = None) -> EngineMoveResponse:
     board = replay(req)
-    if board.is_game_over():
+    outcome = engine_search.game_outcome(board)
+    if outcome:
         return EngineMoveResponse(
             uci=None,
             san=None,
@@ -201,7 +195,8 @@ async def engine_move(req: EngineMoveRequest, request: Request = None) -> Engine
             turn="white" if board.turn == chess.WHITE else "black",
             is_check=board.is_check(),
             is_game_over=True,
-            result=board.result(),
+            result=outcome.result(),
+            reason=outcome.termination.name.lower().replace("_", " "),
             info=None,
         )
 

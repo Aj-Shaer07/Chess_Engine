@@ -438,7 +438,29 @@ def iterative_deepening(board, max_depth, engine_is_black=True, *, cancelled=Non
 # -------------------------------------------------
 # UI HELPER (FOR GUI / TERMINAL)
 # -------------------------------------------------
+def game_outcome(board):
+    """Auto-claim draws already on the board, never a prospective next move."""
+    outcome = board.outcome()
+    if outcome:
+        return outcome
+    if board.halfmove_clock >= 100:
+        return chess.Outcome(chess.Termination.FIFTY_MOVES, None)
+    if board.halfmove_clock >= 8 and board.is_repetition(3):
+        return chess.Outcome(chess.Termination.THREEFOLD_REPETITION, None)
+    return None
+
+
 def search_with_info(board, max_depth, engine_is_black=True, *, cancelled=None, backend=None):
+    # Even book and tablebase hits must respect an already finished game.
+    outcome = game_outcome(board)
+    if outcome:
+        score = 0 if outcome.winner is None else (MATE_SCORE if outcome.winner else -MATE_SCORE)
+        return None, {
+            "move": None, "eval_cp": score, "depth": 0, "time_ms": 0,
+            "nodes": 0, "qnodes": 0, "cutoffs": 0, "tt_hits": 0,
+            "tt_probes": 0, "max_ply": 0, "max_qply": 0,
+        }
+
     # ── Opening book: Polyglot lookup ──
     book_loaded = False
     try:
@@ -512,17 +534,6 @@ def search_with_info(board, max_depth, engine_is_black=True, *, cancelled=None, 
         board, max_depth, engine_is_black=engine_is_black,
         cancelled=cancelled,
     )
-
-    if move is None:
-        legal_moves = list(board.legal_moves)
-        if legal_moves:
-            # Fallback to the first available legal move or probe TT
-            try:
-                from algorithms.transposition import probe_move
-                probe = probe_move(board)
-                move = probe if probe in legal_moves else legal_moves[0]
-            except Exception:
-                move = legal_moves[0]
 
     info = {
         "move": move,

@@ -322,15 +322,7 @@ struct Search {
             if (abs(v.value) >= Mate - d)
                 break;
         }
-        if (!best.move) {
-            auto legal = root.moves();
-            auto it = table.entries.find(key(root));
-            if (it != table.entries.end() &&
-                std::find(legal.begin(), legal.end(), it->second.move) != legal.end())
-                best.move = it->second.move;
-            else if (!legal.empty())
-                best.move = legal.front();
-        }
+        // A drawn root intentionally has no move. Never invent a reply.
         if (!root.turn)
             best.value = -best.value;
         return best;

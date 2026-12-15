@@ -10,6 +10,8 @@ python -m uvicorn api:app --host 127.0.0.1 --port 8127
 
 Open [Evergreen Chess](http://127.0.0.1:8127/) and click or drag a piece. Use the **Depth** dropdown beside Evergreen to change the next search from 1 to 8 without resetting the board. Higher values take longer. Opening book and tablebase moves bypass search. Use **New game** to select your side and starting depth. Arrow keys step through moves. **Play** returns to the latest position. Games and preferences are stored in the current browser.
 
+Evergreen automatically claims a draw when the same position occurs for the third time or when 50 moves by each side have passed without a pawn move or capture. The move completing the draw is played, the clock stops, and any queued premove is discarded.
+
 Premoves are on by default in Play and Analysis. Click or drag during the engine's turn to queue one move. It plays only if legal after the engine replies. Press Escape, right-click the board, or click the queued move button to cancel. Disable premoves in board settings.
 
 FastAPI serves the website from `web/` without a frontend build. The [API docs](http://127.0.0.1:8127/docs) describe the legal position and engine move endpoints. Run from the repository root so the engine can find the Syzygy files.

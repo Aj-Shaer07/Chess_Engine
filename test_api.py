@@ -1,6 +1,7 @@
 import asyncio
 import unittest
 
+import chess
 from fastapi import HTTPException
 
 from pydantic import ValidationError
@@ -9,6 +10,42 @@ from api import EngineMoveRequest, PositionRequest, engine_move, position
 
 
 class PositionTests(unittest.TestCase):
+    def test_queen_chase_draw(self):
+        board = chess.Board()
+        line = ("e4 c5 Nf3 e6 d4 cxd4 Nxd4 Nf6 Nc3 Nc6 f3 Bb4 Nxc6 bxc6 Bd2 O-O "
+                "a3 Bc5 Bd3 Qb6 b3 Bf2+ Kf1 d5 Na4 Qd4 Bc3 Qe3 Bd2 Qd4 Bc3 Qe3 Bd2 Qd4 Bc3")
+        for san in line.split():
+            board.push_san(san)
+        moves = [m.uci() for m in board.move_stack]
+        before = position(PositionRequest(moves=moves[:-2]))
+        self.assertEqual(before["result"], "*")
+        self.assertIn("e3d4", before["legal"])
+        reply = asyncio.run(engine_move(EngineMoveRequest(moves=moves[:-2], depth=6)))
+        self.assertEqual(reply.san, "Qd4")
+        self.assertTrue(reply.is_game_over)
+        self.assertEqual(reply.reason, "threefold repetition")
+        self.assertEqual(reply.legal, [])
+
+        # Include the extra Bc3 sent by older clients.
+        for history in (moves[:-1], moves):
+            state = position(PositionRequest(moves=history, include_premoves=True))
+            self.assertEqual(state["result"], "1/2-1/2")
+            self.assertEqual(state["reason"], "threefold repetition")
+            self.assertEqual(state["legal"], [])
+            self.assertEqual(state["premoves"], [])
+            stopped = asyncio.run(engine_move(EngineMoveRequest(moves=history, depth=6)))
+            self.assertIsNone(stopped.uci)
+            self.assertEqual(stopped.fen, state["fen"])
+            self.assertEqual(stopped.result, state["result"])
+            self.assertEqual(stopped.reason, state["reason"])
+
+    def test_fifty_move_boundary_and_mate_precedence(self):
+        fen = "7k/8/8/8/8/8/8/KR6 w - - {} 51"
+        self.assertEqual(position(PositionRequest(fen=fen.format(99)))["result"], "*")
+        self.assertEqual(position(PositionRequest(fen=fen.format(100)))["reason"], "fifty moves")
+        mate = position(PositionRequest(fen="7k/6Q1/5K2/8/8/8/8/8 b - - 100 51"))
+        self.assertEqual(mate["result"], "1-0")
+
     def test_engine_reply_includes_next_position(self):
         moves = ["e2e4"]
         reply = asyncio.run(engine_move(EngineMoveRequest(moves=moves, depth=1)))

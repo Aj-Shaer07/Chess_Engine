@@ -79,6 +79,13 @@ class NativeTests(unittest.TestCase):
 
 @unittest.skipUnless(native._evergreen, "build the native extension to run strength tests")
 class ImprovedEngineTests(unittest.TestCase):
+    def test_no_fallback_on_repetition(self):
+        board = chess.Board()
+        for san in "Nf3 Nf6 Ng1 Ng8".split() * 2:
+            board.push_san(san)
+        self.assertIsNone(native.run(board, 6, instance=native.new_engine())[0])
+        self.assertIsNone(search.search_with_info(board, 6)[0])
+
     def test_sicilian_with_and_without_prior_searches(self):
         board = chess.Board()
         engine = native.new_engine()

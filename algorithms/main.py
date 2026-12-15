@@ -48,7 +48,7 @@ def main():
     else:
         player_color = chess.WHITE
 
-    while not board.is_game_over():
+    while not (outcome := engine_search.game_outcome(board)):
         print_terminal(board, last_move_san)
 
         # If it's the player's turn, ask for input; otherwise engine moves.
@@ -73,7 +73,7 @@ def main():
                 print(f"Engine plays: {san} ({move})")
                 print(engine_search.format_search_info(info))
 
-    print("Game Over:", board.result())
+    print("Game Over:", outcome.result(), outcome.termination.name)
 
 
 if __name__ == "__main__":

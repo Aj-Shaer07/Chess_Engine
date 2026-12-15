@@ -208,6 +208,13 @@ async function advance(move){
       startSearch();
       const pending=await post("position",moves,signal,game.root?.fen,true);
       if(signal.aborted) return;
+      // A saved game from an older client can already be drawn.
+      if(pending.result!=="*"){
+        Object.assign(latest(),{result:pending.result,reason:pending.reason,legal:[]});
+        ChessClock.pause(game.clock,Date.now());
+        saveGame();
+        return;
+      }
       options=pending.premoves;
       render();
     }
@@ -220,6 +227,7 @@ async function advance(move){
         if(failure) throw failure;
         if(signal.aborted) return;
         const {uci,san,fen,legal,result:score,reason,is_check,info}=reply;
+        if(!uci) throw Error("Missing engine reply");
         move=uci;
         moves.push(move);
         playedAt=Date.now();
@@ -276,7 +284,11 @@ function result(g){
     return g.flag===g.side?"You lost on time":"You won on time";
   }
   if(!last || last.result==="*") return "In progress";
-  if(last.result==="1/2-1/2") return "Draw";
+  if(last.result==="1/2-1/2"){
+    if(last.reason==="threefold repetition") return "Draw by repetition";
+    if(last.reason==="fifty moves") return "Draw by 50-move rule";
+    return "Draw";
+  }
   return (last.result==="1-0")===(g.side==="w")?"You won":"Engine won";
 }
 function depthOptions(prefix=""){

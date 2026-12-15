@@ -130,7 +130,7 @@ class GameController:
         return coords
 
     def engine_move(self):
-        if self.board.is_game_over():
+        if engine_search.game_outcome(self.board):
             return None
         move, info = engine_search.search_with_info(self.board, self.max_depth, engine_is_black=self.engine_is_black)
         if move is None:

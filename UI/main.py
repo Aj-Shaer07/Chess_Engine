@@ -9,6 +9,7 @@ import chess
 import threading
 import queue
 from game_controller import GameController
+from algorithms.search import game_outcome
 import evaluation_values
 import logging
 logging.basicConfig(level=logging.INFO)
@@ -286,12 +287,14 @@ def main(start_time=None, increment=None, human_color=None, fen=None):
 			return "Stalemate"
 		if controller.board.is_insufficient_material():
 			return "Draw — Insufficient Material"
-		if controller.board.is_fivefold_repetition() or controller.board.is_seventyfive_moves():
+		if controller.board.is_fifty_moves():
+			return "Draw by 50-move rule"
+		if controller.board.is_repetition(3):
 			return "Draw — Repetition"
 		return "Game Over"
 
 	def is_game_over_ui() -> bool:
-		return controller.board.is_game_over(claim_draw=False) or game_over_reason is not None
+		return game_over_reason is not None or game_outcome(controller.board) is not None
 
 	def fmt_time(total_ms: int) -> str:
 		total_sec = max(0, total_ms // 1000)
@@ -555,7 +558,7 @@ def main(start_time=None, increment=None, human_color=None, fen=None):
 					black_remaining_ms = initial_time_ms
 					turn_start_ticks = pygame.time.get_ticks()
 
-		if controller.board.is_game_over() and game_over_reason is None:
+		if game_over_reason is None and game_outcome(controller.board):
 			game_over_reason = game_over_text()
 
 		# If a premove exists and it is now the human's turn, try to execute it
