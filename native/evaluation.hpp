@@ -5,7 +5,7 @@ namespace evergreen {
 struct Weights {
     bool improved = true;
     int mg[7][64]{}, eg[7][64]{}, material[7]{}, endMaterial[7]{}, value[7]{};
-    int mobility[6][3]{}, passMG[8]{}, passEG[8]{};
+    int mobility[6][3]{}, passMG[8]{}, passEG[8]{}, connected[8]{}, escort[8]{};
 };
 struct Pawns {
     int mg = 0, eg = 0;
@@ -58,6 +58,24 @@ inline Pawns pawn_score(const Weights &w, bool c, Bits own, Bits enemy) {
     return a;
 }
 
+// A pair on adjacent files, level or one rank apart.
+inline bool connected(int s, Bits passed) {
+    return passed & adjacent(s) & geo.king[s];
+}
+
+inline bool advanced_pair(const Board &b, const Weights &w) {
+    for (bool c : {true, false}) {
+        Bits own = b.side[c] & b.p[Pawn], enemy = b.side[!c] & b.p[Pawn];
+        if (count(own) < 2)
+            continue;
+        Bits passed = pawn_score(w, c, own, enemy).passed;
+        for (Bits todo = passed & front(c ? 24 : 32, c); todo;)
+            if (connected(take(todo), passed))
+                return true;
+    }
+    return false;
+}
+
 inline int evaluate(const Board &b, const Weights &w) {
     auto &p = b.p;
     Bits white = b.side[1] & p[Pawn], black = b.side[0] & p[Pawn];
@@ -87,6 +105,17 @@ inline int evaluate(const Board &b, const Weights &w) {
                 eg += 6 * r;
             if (passed & adjacent(s))
                 eg += 4 * r;
+            // Count each pawn once, even in a trio. A distant passer on an
+            // adjacent file cannot support the next step.
+            if (r >= 3 && connected(s, passed)) {
+                int danger = w.connected[r];
+                if (b.all() & bit(block))
+                    danger /= 4;
+                else if ((b.all() & path) || distance(target, block) <= 1)
+                    danger /= 2;
+                mg += danger / 2;
+                eg += danger;
+            }
             if (b.all() & bit(block))
                 eg -= 9 * r;
             else if (!(b.all() & path)) {
@@ -104,8 +133,14 @@ inline int evaluate(const Board &b, const Weights &w) {
                         eg += 5 * r * min(enemy - n, 3);
                 }
             }
-            if (own & p[Rook] & file(s) & front(s, !c))
+            Bits behind = own & p[Rook] & file(s) & front(s, !c);
+            if (behind) {
                 eg += 23;
+                if (r >= 4 && (behind & b.attacks(s, Rook))) {
+                    mg += w.escort[r] / 2;
+                    eg += w.escort[r];
+                }
+            }
         }
         if (!phase) {
             for (Bits todo = pawns; todo;) {

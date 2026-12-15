@@ -198,6 +198,8 @@ _FRONT = [
      for sq in chess.SQUARES]
     for color in (False, True)
 ]
+_CONNECTED = (0, 0, 0, 6, 16, 32, 48, 0)
+_ROOK_ESCORT = (0, 0, 0, 0, 12, 32, 60, 0)
 _PASS_MG = (0, 0, 3, 9, 18, 34, 55, 0)
 _PASS_EG = (0, 4, 8, 17, 36, 65, 105, 0)
 
@@ -303,6 +305,16 @@ def static_score(board):
                 eg += 6 * rank
             if passed & _ADJ[sq & 7]:
                 eg += 4 * rank
+            # A phalanx or diagonal chain can advance together. Score once
+            # per passer, discounting blocked paths and nearby defenders.
+            if rank >= 3 and passed & _ADJ[sq & 7] & chess.BB_KING_ATTACKS[sq]:
+                danger = _CONNECTED[rank]
+                if board.occupied & chess.BB_SQUARES[block]:
+                    danger //= 4
+                elif board.occupied & path or enemy[block] <= 1:
+                    danger //= 2
+                mg += danger // 2
+                eg += danger
             if board.occupied & chess.BB_SQUARES[block]:
                 eg -= rank * 9
             elif not board.occupied & path:
@@ -322,8 +334,12 @@ def static_score(board):
                     eg += 7 * rank
                     if 0 < phase <= 3 and enemy[goal] > moves and not board.is_attacked_by(not color, goal):
                         eg += 5 * rank * min(enemy[goal] - moves, 3)
-            if own & board.rooks & chess.BB_FILES[sq & 7] & _FRONT[not color][sq]:
+            behind = own & board.rooks & file & _FRONT[not color][sq]
+            if behind:
                 eg += 23
+                if rank >= 4 and behind & chess.BB_FILE_ATTACKS[sq][board.occupied & chess.BB_FILE_MASKS[sq]]:
+                    mg += _ROOK_ESCORT[rank] // 2
+                    eg += _ROOK_ESCORT[rank]
 
         if phase == 0:
             # A home pawn with both advances available holds a spare

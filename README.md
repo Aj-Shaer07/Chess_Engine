@@ -40,9 +40,15 @@ Run `python -m unittest test_native` after building. Reference mode (`native.new
 
 For a longer comparison of the original port with Python, run `python benchmark_native.py --samples 1000`. It replays the game ending at 30.Kf5, clears both caches for each depth from 4 to 6, compares search statistics, plays the position with colors swapped at depth 3, and runs additional deterministic shallow searches. Timings are local to the machine running the test.
 
-## Depth 6 strength comparison
+## Connected passed pawns
 
-The default C++ engine keeps transposition entries within one root search, gives forcing pawn attacks priority and reduces their search less. It also scores loose pieces, favorable attacks and exposed king files. The original Python fallback and native reference mode retain the previous logic. Rebuild the extension after updating the source.
+The native and Python evaluations give a larger bonus to advanced passed pawns that are level or one rank apart on adjacent files. A blocked route or nearby defending king reduces the bonus. A rook with a clear line behind an advanced passer earns extra credit.
+
+The default C++ engine also searches two extra plies within its existing extension budget when the last queen is captured and a connected passed pawn has reached the fifth rank or beyond. This can cost extra search time. The depth-8 regression in `test_native.py` checks the rook defense after 35.Qe3 and its color reversal.
+
+## Earlier depth 6 strength comparison
+
+The default C++ engine keeps transposition entries within one root search, gives forcing pawn attacks priority and reduces their search less. It also scores loose pieces, favorable attacks and exposed king files. The Python fallback and native reference mode omit those search and threat changes. Rebuild the extension after updating the source.
 
 The opponent was the saved C++ binary from `3b28359`. Each opening was played twice with colors reversed, depth 6 for both sides, no random book and no clock. Both used the same endgame extensions, Syzygy tables and claimable draws. Games still running after 240 additional plies are listed separately.
 

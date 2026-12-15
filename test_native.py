@@ -51,6 +51,8 @@ class NativeTests(unittest.TestCase):
             "8/8/5kPp/4b2P/4p3/P7/2K5/8 w - - 2 78",
             "7k/8/8/8/8/8/8/K1BN4 w - - 63 32",
             "8/ppp5/8/PPP5/8/7k/8/6K1 w - - 0 1",
+            "2r5/R4pk1/5bp1/P1B1p2p/1P2p3/3qQ1PP/5PK1/8 b - - 1 35",
+            "3r4/R4pk1/5bp1/P1B1p2p/1P6/3p2PP/5PK1/8 w - - 0 37",
         ]:
             board = chess.Board(fen)
             self.compare(board)
@@ -79,6 +81,16 @@ class NativeTests(unittest.TestCase):
 
 @unittest.skipUnless(native._evergreen, "build the native extension to run strength tests")
 class ImprovedEngineTests(unittest.TestCase):
+    def test_rook_support_before_queen_trade(self):
+        # After 35.Qe3 the pawn recapturing on d3 needs the rook behind it
+        # to compete with the connected a- and b-pawns.
+        board = chess.Board("2r5/R4pk1/5bp1/P1B1p2p/1P2p3/3qQ1PP/5PK1/8 b - - 1 35")
+        engine = native.new_engine()
+        for position, expected in ((board, "Rd8"), (board.mirror(), "Rd1")):
+            move, info = native.run(position, 8, instance=engine)
+            self.assertEqual(info["depth"], 8)
+            self.assertEqual(position.san(move), expected)
+
     def test_local_six_piece_search_probe(self):
         board = chess.Board("8/8/8/4k2p/8/4K2P/4R3/6r1 w - - 0 1")
         seen = set()

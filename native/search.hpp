@@ -250,10 +250,16 @@ struct Search {
             bool liquidation = sparse && capture && minors && !(child.p[Knight] | child.p[Bishop]);
             bool extend = ((liquidation || gives) && ext < 3) || lever ||
                           (r >= 5 && !capture && !m.promo && ext < 2);
-            int d = depth - 1 + extend;
+            // Look beyond the final queen capture when connected passers
+            // have reached the fifth. Share the existing three-ply budget.
+            int extra = extend;
+            if (w.improved && ext < 2 && capture && (b.p[Queen] & bit(m.to)) &&
+                !child.p[Queen] && advanced_pair(child, w))
+                extra = 2;
+            int d = depth - 1 + extra;
             past.push_back(b);
             auto visit = [&](int n, int a, int z) {
-                return -negamax(child, n, -z, -a, ply + 1, ext + extend).value;
+                return -negamax(child, n, -z, -a, ply + 1, ext + extra).value;
             };
             int v;
             if (!index)

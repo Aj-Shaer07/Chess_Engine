@@ -45,6 +45,8 @@ static Weights load_weights(py::object module) {
     for (int i = 0; i < 8; i++) {
         w.passMG[i] = module.attr("_PASS_MG")[py::int_(i)].cast<int>();
         w.passEG[i] = module.attr("_PASS_EG")[py::int_(i)].cast<int>();
+        w.connected[i] = module.attr("_CONNECTED")[py::int_(i)].cast<int>();
+        w.escort[i] = module.attr("_ROOK_ESCORT")[py::int_(i)].cast<int>();
     }
     return w;
 }

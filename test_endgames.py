@@ -53,6 +53,33 @@ class EndgameTests(unittest.TestCase):
         board = chess.Board("7k/6Q1/8/8/8/8/8/K7 b - - 0 1")
         self.assertEqual(tablebase.tablebase_move_for_root(board).uci(), "h8g7")
 
+class PasserTests(unittest.TestCase):
+    def bonus(self, fen, weight="_CONNECTED"):
+        from algorithms import evaluation
+        board = chess.Board(fen)
+        self.assertTrue(board.is_valid())
+        score = evaluation.static_score(board)
+        self.assertEqual(score, -evaluation.static_score(board.mirror()))
+        with patch.object(evaluation, weight, (0,) * 8):
+            return score - evaluation.static_score(board)
+
+    def test_connected_danger(self):
+        advanced = self.bonus("7k/8/PP6/8/8/8/8/7K w - - 0 1")
+        chain = self.bonus("7k/8/P7/1P6/8/8/8/7K w - - 0 1")
+        blocked = self.bonus("7k/nn6/PP6/8/8/8/8/7K w - - 0 1")
+        nearby = self.bonus("8/2k5/PP6/8/8/8/8/7K b - - 0 1")
+        self.assertGreater(advanced, chain)
+        self.assertGreater(chain, blocked)
+        self.assertGreater(advanced, nearby)
+        self.assertGreater(blocked, 0)
+        self.assertEqual(self.bonus("7k/8/P7/8/1P6/8/8/7K w - - 0 1"), 0)
+        self.assertEqual(self.bonus("7k/1p6/PP6/8/8/8/8/7K w - - 0 1"), 0)
+
+    def test_clear_rook_support(self):
+        self.assertGreater(self.bonus("7k/8/P7/8/8/8/8/R6K w - - 0 1", "_ROOK_ESCORT"), 0)
+        self.assertEqual(self.bonus("7k/8/P7/8/N7/8/8/R6K w - - 0 1", "_ROOK_ESCORT"), 0)
+
+
 class ConversionTests(unittest.TestCase):
     def setUp(self):
         from algorithms.transposition import clear
