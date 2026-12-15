@@ -1,0 +1,77 @@
+"""Compare C++ against the original engine, including traversal and pruning."""
+import random
+import unittest
+
+import chess
+
+from algorithms import evaluation, native, search, transposition
+
+
+def positions(count, seed=123):
+    rng = random.Random(seed)
+    board = chess.Board()
+    for i in range(count):
+        if i % 200 == 0 or board.is_game_over():
+            board = chess.Board()
+        yield board
+        board.push(rng.choice(list(board.legal_moves)))
+
+
+def compare_search(board, depth, engine):
+    move, score, reached, stats, _ = search.iterative_deepening(board, depth)
+    result = engine.search(board, depth, None, native.probe)
+    expected = dict(uci=move.uci() if move else "0000", eval_cp=score, depth=reached)
+    for field in ("nodes", "qnodes", "tt_hits", "tt_probes", "cutoffs", "max_ply", "max_qply"):
+        expected[field] = getattr(stats, field)
+    result.pop("time_ms")
+    if expected != result:
+        raise AssertionError((board.fen(), expected, result))
+
+
+@unittest.skipUnless(native._evergreen, "build the native extension to run parity tests")
+class NativeTests(unittest.TestCase):
+    def setUp(self):
+        transposition.clear()
+        self.engine = native.new_engine()
+
+    def compare(self, board):
+        self.assertEqual(self.engine.legal(board), [m.uci() for m in board.legal_moves], board.fen())
+        self.assertEqual(self.engine.evaluate(board), evaluation.static_score(board), board.fen())
+
+    def test_random_positions(self):
+        for board in positions(2000):
+            self.compare(board)
+
+    def test_special_moves_and_endings(self):
+        for fen in [
+            "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1",
+            "4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 2",
+            "4k3/8/8/r4pPK/8/8/8/8 w - f6 0 2",
+            "1r2k3/P7/8/8/8/8/8/4K3 w - - 0 1",
+            "8/8/5kPp/4b2P/4p3/P7/2K5/8 w - - 2 78",
+            "7k/8/8/8/8/8/8/K1BN4 w - - 63 32",
+            "8/ppp5/8/PPP5/8/7k/8/6K1 w - - 0 1",
+        ]:
+            board = chess.Board(fen)
+            self.compare(board)
+            self.compare(board.mirror())
+
+    def test_search_and_history(self):
+        b = chess.Board()
+        for san in ("Nf3", "Nf6", "Ng1", "Ng8"):
+            b.push_san(san)
+        compare_search(b, 3, self.engine)
+        for fen in [
+            "8/p3bp2/1kp1p1p1/2p1P2p/1PK2P2/2P1B3/P4P1P/8 b - - 0 23",
+            "8/8/8/8/1k6/1p6/1P3P2/6K1 b - - 0 1",
+            "r3r1k1/1p3p2/p7/4nKpP/2b5/1NQ2p1P/PPP3q1/R2B3R b - - 1 30",
+        ]:
+            b = chess.Board(fen)
+            compare_search(b, 3, self.engine)
+            compare_search(b, 3, self.engine)
+
+    def test_cancel(self):
+        board = chess.Board()
+        with self.assertRaises(search.SearchStopped):
+            native.run(board, 6, lambda: True, instance=self.engine)
+        self.assertEqual(board.fen(), chess.STARTING_FEN)

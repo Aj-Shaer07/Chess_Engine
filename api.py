@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+import algorithms.native as native
 import algorithms.openingbook as openingbook
 import algorithms.search as engine_search
 import algorithms.tablebase as tablebase
@@ -69,6 +70,7 @@ def _run_search(board: chess.Board, depth: int, cancelled=None) -> Dict[str, Any
         move, info = engine_search.search_with_info(
             board, depth, engine_is_black=engine_is_black,
             cancelled=cancelled,
+            backend=native.run if native.engine else None,
         )
 
     if move is None:
@@ -118,6 +120,7 @@ def _run_search(board: chess.Board, depth: int, cancelled=None) -> Dict[str, Any
 def health() -> Dict[str, Any]:
     return {
         "status": "ok",
+        "engine": "cpp" if native.engine else "python",
         "tablebase_loaded": tablebase.is_tablebase_loaded(),
         "opening_book_loaded": openingbook.is_book_loaded(),
     }

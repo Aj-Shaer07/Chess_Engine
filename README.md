@@ -1,7 +1,7 @@
 # Evergreen Chess
 
-Play the Python engine in your browser on the `lovable-webapp` branch.
-Run these commands from the repository root with Python 3.10 or newer.
+Play Evergreen in your browser on the `lovable-webapp` branch.
+Run from the repository root with Python 3.10 or newer. Linux and macOS need a C++17 compiler and Python development headers to build the pybind11 extension. Windows users can build the extension with the steps below before starting Uvicorn.
 
 ```sh
 python -m pip install -r requirements.txt
@@ -13,6 +13,24 @@ Open [Evergreen Chess](http://127.0.0.1:8127/) and click or drag a piece. Use th
 Premoves are on by default in Play and Analysis. Click or drag during the engine's turn to queue one move. It plays only if legal after the engine replies. Press Escape, right-click the board, or click the queued move button to cancel. Disable premoves in board settings.
 
 FastAPI serves the website from `web/` without a frontend build. The [API docs](http://127.0.0.1:8127/docs) describe the legal position and engine move endpoints. Run from the repository root so the engine can find the Syzygy files.
+
+## C++ search
+
+Play and Analysis use the same native engine. Python handles request validation, the opening book, Syzygy probes, game state and notation. C++ handles search, move generation, ordering, the transposition table and evaluation. It reads the numeric tables from `algorithms/evaluation.py` at startup. Restart the server after changing the tables.
+
+On Windows with 64-bit CPython, stop the local server before building. Use the same interpreter for the build and Uvicorn.
+
+```powershell
+python -m pip install pybind11==2.13.6 ziglang==0.13.0
+python native/build_windows.py
+python -m uvicorn api:app --host 127.0.0.1 --port 8127
+```
+
+Check [local health](http://127.0.0.1:8127/health) for `"engine": "cpp"`. If the extension is absent, the web server falls back to the original Python engine. Set `EVERGREEN_ENGINE=python` before startup to force that reference implementation. The standalone Python search and match scripts remain available.
+
+Run `python -m unittest test_native` after building. The tests compare move order, static evaluations, search decisions, node counts, cache hits and cutoffs. They include castling, en passant, promotions, repetition, tablebase transitions and cancellation. Run `python -m unittest` for the complete Python suite.
+
+For a longer comparison, run `python benchmark_native.py --samples 1000`. It replays the game ending at 30.Kf5, clears both caches for each depth from 4 to 6, compares search statistics, plays the position with colors swapped at depth 3, and runs additional deterministic shallow searches. Timings are local to the machine running the test.
 
 ## Time controls
 
@@ -31,7 +49,7 @@ Set **To move**, **Play as**, depth and castling rights. Choose opposite colors 
 1. In the [Render dashboard](https://dashboard.render.com/), choose **New → Web Service** and connect the GitHub repository `Aj-Shaer07/Chess_Engine`.
 2. Select branch `lovable-webapp` and runtime **Python 3**. Leave **Root Directory** empty.
 3. Set **Build Command** to `pip install -r requirements.txt` and **Start Command** to `uvicorn api:app --host 0.0.0.0 --port $PORT`.
-4. Set **Health Check Path** to `/health`, select an instance and deploy. Open the service URL and check that `/health` reports both `tablebase_loaded` and `opening_book_loaded` as true.
+4. Set **Health Check Path** to `/health`, select an instance and deploy. Open the service URL and check that `/health` reports `"engine": "cpp"` with both `tablebase_loaded` and `opening_book_loaded` true.
 
 One web service hosts the board and engine. Depth 8 can be slow on shared CPUs and engine searches run one at a time per process. See [Render's FastAPI guide](https://render.com/docs/deploy-fastapi).
 

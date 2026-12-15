@@ -1,0 +1,129 @@
+#include "search.hpp"
+#include <chrono>
+#include <mutex>
+#include <pybind11/pybind11.h>
+#include <pybind11/stl.h>
+namespace py = pybind11;
+using namespace evergreen;
+
+static Board convert(py::handle obj) {
+    Board b;
+    const char *names[] = {"pawns", "knights", "bishops", "rooks", "queens", "kings"};
+    for (int i = 1; i <= 6; i++)
+        b.p[i] = obj.attr(names[i - 1]).cast<Bits>();
+    auto sides = obj.attr("occupied_co").cast<std::array<Bits, 2>>();
+    for (int c = 0; c < 2; c++) {
+        b.side[c] = sides[c];
+        if (count(b.side[c] & b.p[King]) != 1)
+            throw py::value_error("Expected one king per side");
+    }
+    b.turn = obj.attr("turn").cast<bool>();
+    b.rights = obj.attr("clean_castling_rights")().cast<Bits>();
+    auto ep = obj.attr("ep_square");
+    if (!ep.is_none())
+        b.ep = ep.cast<int>();
+    b.clock = obj.attr("halfmove_clock").cast<int>();
+    return b;
+}
+static Weights load_weights(py::object module) {
+    Weights w{};
+    auto dict = [&](const char *name, int i) -> py::object {
+        return module.attr(name)[py::int_(i)];
+    };
+    for (int i = 1; i <= 6; i++) {
+        w.material[i] = dict("MG_VALUE", i).cast<int>();
+        w.endMaterial[i] = dict("EG_VALUE", i).cast<int>();
+        w.value[i] = dict("PIECE_VALUES", i).cast<int>();
+        for (int j = 0; j < 64; j++) {
+            w.mg[i][j] = dict("MG_PST", i)[py::int_(j)].cast<int>();
+            w.eg[i][j] = dict("EG_PST", i)[py::int_(j)].cast<int>();
+        }
+    }
+    auto mobility = module.attr("_MOBILITY").cast<std::array<std::array<int, 3>, 6>>();
+    for (int i = 0; i < 6; i++)
+        std::copy_n(mobility[i].begin(), 3, w.mobility[i]);
+    for (int i = 0; i < 8; i++) {
+        w.passMG[i] = module.attr("_PASS_MG")[py::int_(i)].cast<int>();
+        w.passEG[i] = module.attr("_PASS_EG")[py::int_(i)].cast<int>();
+    }
+    return w;
+}
+static Board checked(py::object obj) {
+    if (!obj.attr("is_valid")().cast<bool>() || obj.attr("chess960").cast<bool>())
+        throw py::value_error("Expected a valid standard chess position");
+    return convert(obj);
+}
+struct Engine {
+    Weights w;
+    Table table;
+    std::mutex mutex;
+    explicit Engine(py::object module) : w(load_weights(module)) {}
+    py::dict run(py::object board, int depth, py::object poll, py::object probe) {
+        if (depth < 1 || depth > 16)
+            throw py::value_error("Invalid search depth");
+        Board root = checked(board);
+        Search s(w, table);
+        auto copy = board.attr("copy")();
+        while (py::len(copy.attr("move_stack")) && s.past.size() < size_t(root.clock)) {
+            auto m = copy.attr("pop")();
+            if (copy.attr("is_irreversible")(m).cast<bool>())
+                break;
+            s.past.push_back(convert(copy));
+        }
+        std::reverse(s.past.begin(), s.past.end());
+        s.poll = [&]() {
+            if (!poll.is_none()) {
+                py::gil_scoped_acquire gil;
+                poll();
+            }
+        };
+        s.probe = [&](const Board &b) {
+            py::gil_scoped_acquire gil;
+            auto val = probe(b.p, b.side[1], b.turn, b.ep);
+            if (val.is_none())
+                return Infinity;
+            int v = val.cast<int>();
+            return abs(v) < 2 ? 0 : (v > 0 ? 20000 : -20000);
+        };
+        Result r;
+        int reached = 0;
+        auto start = std::chrono::steady_clock::now();
+        {
+            py::gil_scoped_release release;
+            std::lock_guard<std::mutex> guard(mutex);
+            r = s.run(root, depth, reached);
+        }
+        auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start);
+        py::dict out;
+        out["uci"] = r.move.uci();
+        out["depth"] = reached;
+        out["eval_cp"] = r.value;
+        out["time_ms"] = int(elapsed.count() * 1000);
+        out["nodes"] = s.stats.nodes;
+        out["qnodes"] = s.stats.qnodes;
+        out["tt_hits"] = s.stats.tt_hits;
+        out["tt_probes"] = s.stats.tt_probes;
+        out["max_ply"] = s.stats.max_ply;
+        out["max_qply"] = s.stats.max_qply;
+        out["cutoffs"] = s.stats.cutoffs;
+        return out;
+    }
+};
+PYBIND11_MODULE(_evergreen, m) {
+    py::class_<Engine>(m, "Engine")
+        .def(py::init<py::object>())
+        .def("search", &Engine::run)
+        .def("evaluate", [](Engine &e, py::object board) { return evaluate(checked(board), e.w); })
+        .def("legal",
+             [](Engine &, py::object board) {
+                 std::vector<std::string> out;
+                 for (auto move : checked(board).moves())
+                     out.push_back(move.uci());
+                 return out;
+             })
+        .def("clear", [](Engine &e) {
+            py::gil_scoped_release release;
+            std::lock_guard<std::mutex> guard(e.mutex);
+            e.table = Table{};
+        });
+}

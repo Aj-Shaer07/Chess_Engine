@@ -1,0 +1,320 @@
+#pragma once
+#include "evaluation.hpp"
+#include <deque>
+#include <functional>
+#include <unordered_map>
+namespace evergreen {
+constexpr int Mate = 100000, Infinity = 1000000;
+using Key = std::array<Bits, 9>;
+inline Key key(const Board &b, bool tactical = false, int ply = 0) {
+    int ep = b.ep;
+    if (!tactical && ep >= 0 && !b.legal_ep())
+        ep = -1;
+    Bits extra = tactical ? ply : max(0, b.clock - 50);
+    return {b.p[Pawn], b.p[Knight], b.p[Bishop],
+            b.p[Rook], b.p[Queen],  b.p[King],
+            b.side[1], b.rights,    (extra << 8) | Bits((ep + 1) * 2 + b.turn)};
+}
+struct Hash {
+    size_t operator()(const Key &k) const {
+        Bits h = 0;
+        for (auto x : k)
+            h = (h ^ x) * 0x9e3779b97f4a7c15ULL;
+        return h ^ (h >> 32);
+    }
+};
+struct Entry {
+    int depth, score, bound;
+    Move move;
+    bool usable(int v, int alpha, int beta) const {
+        return !bound || (bound > 0 ? v >= beta : v <= alpha);
+    }
+};
+inline int bound(int score, int alpha, int beta) {
+    return score >= beta ? 1 : score <= alpha ? -1 : 0;
+}
+inline int adjust(int v, int ply) { return abs(v) >= Mate - 1000 ? v + (v > 0 ? ply : -ply) : v; }
+using Map = std::unordered_map<Key, Entry, Hash>;
+struct Table {
+    Map entries;
+    std::deque<Key> fifo;
+    void store(const Key &k, Entry entry) {
+        auto [it, inserted] = entries.emplace(k, entry);
+        if (!inserted) {
+            if (it->second.depth <= entry.depth)
+                it->second = entry;
+            return;
+        }
+        fifo.push_back(k);
+        constexpr size_t limit = 1 << 20;
+        if (entries.size() > limit)
+            for (size_t i = 0; i < limit / 4; i++) {
+                entries.erase(fifo.front());
+                fifo.pop_front();
+            }
+    }
+};
+
+struct Stats {
+    int nodes = 0, qnodes = 0, cutoffs = 0, tt_hits = 0, tt_probes = 0, max_ply = 0, max_qply = 0;
+};
+struct Result {
+    int value;
+    Move move;
+};
+struct Search {
+    const Weights &w;
+    Table &table;
+    Stats stats;
+    Map tactics;
+    std::function<void()> poll;
+    std::function<int(const Board &)> probe;
+    std::vector<Board> past;
+    std::unordered_map<int, std::array<Move, 2>> killers;
+    int history[2][64][64]{};
+    Search(const Weights &weights, Table &tt) : w(weights), table(tt) {}
+    // 'past' contains the boards before the root followed by the current line.
+    bool draw(const Board &b, int ply) const {
+        if (b.insufficient() || b.clock >= 100)
+            return true;
+        if (b.clock < 4)
+            return false;
+        int needed = ply ? 1 : 2;
+        for (int i = 1; i <= b.clock && size_t(i) <= past.size(); i++) {
+            const Board &prev = past[past.size() - i];
+            if (prev.rights != b.rights || prev.legal_ep())
+                break;
+            if (prev.turn == b.turn && prev.p == b.p && prev.side[1] == b.side[1] && !--needed)
+                return true;
+        }
+        return false;
+    }
+    int tableScore(const Board &b, int ply) {
+        if (b.check() && b.moves(false, true).empty())
+            return -Mate + ply;
+        return b.rights ? Infinity : probe(b);
+    }
+    int priority(const Board &b, Move m, int ply) {
+        if (m.promo)
+            return 20000 + w.value[m.promo];
+        if (b.capture(m)) {
+            int victim = b.piece(m.to), t = b.piece(m.from);
+            int gain = w.value[victim ? victim : int(Pawn)], cost = t == King ? 0 : w.value[t];
+            bool losing = cost > gain && b.attacked(m.to, !b.turn);
+            return (losing ? -10000 : 10000) + 10 * gain - cost;
+        }
+        if (ply < 0)
+            return 0;
+        auto &pair = killers[ply];
+        if (m == pair[0] || m == pair[1])
+            return 800;
+        return min(history[b.turn][m.from][m.to], 700);
+    }
+    // Stable sort preserves the reference engine's tie breaks.
+    void order(const Board &b, Moves &moves, int ply = -1) {
+        if (moves.size() < 2)
+            return;
+        std::vector<std::pair<int, Move>> scores;
+        scores.reserve(moves.size());
+        for (Move m : moves)
+            scores.emplace_back(priority(b, m, ply), m);
+        std::stable_sort(scores.begin(), scores.end(),
+                         [](const auto &a, const auto &b) { return a.first > b.first; });
+        for (size_t i = 0; i < moves.size(); i++)
+            moves[i] = scores[i].second;
+    }
+    void tick() {
+        if (((stats.nodes + stats.qnodes) & 1023) == 0)
+            poll();
+    }
+    int quiet(const Board &b, int alpha, int beta, int ply) {
+        stats.qnodes++;
+        tick();
+        stats.max_qply = max(stats.max_qply, ply);
+        if (b.clock || !ply)
+            return tactical(b, alpha, beta, ply);
+        Key k = key(b, true, ply);
+        auto it = tactics.find(k);
+        bool cached = it != tactics.end();
+        if (cached && it->second.usable(it->second.score, alpha, beta))
+            return it->second.score;
+        int value = tactical(b, alpha, beta, ply);
+        if (tactics.size() >= 32768 && !cached)
+            tactics.clear();
+        tactics[k] = {0, value, bound(value, alpha, beta), {}};
+        return value;
+    }
+    int tactical(const Board &b, int alpha, int beta, int ply) {
+        if (ply && !b.clock && count(b.all()) <= 4) {
+            int exact = tableScore(b, ply);
+            if (exact != Infinity)
+                return exact;
+        }
+        bool check = b.check();
+        Moves moves;
+        if (check) {
+            moves = b.moves();
+            if (moves.empty())
+                return -Mate + ply;
+        }
+        if (draw(b, ply))
+            return 0;
+        if (!check) {
+            if (b.moves(false, true).empty())
+                return 0;
+            int stand = evaluate(b, w) * (b.turn ? 1 : -1);
+            if (stand >= beta)
+                return stand;
+            alpha = max(alpha, stand);
+            moves = b.moves(true);
+        }
+        order(b, moves);
+        for (auto m : moves) {
+            past.push_back(b);
+            int score = -quiet(b.play(m), -beta, -alpha, ply + 1);
+            past.pop_back();
+            if (score >= beta)
+                return score;
+            alpha = max(alpha, score);
+        }
+        return alpha;
+    }
+
+    Result negamax(const Board &b, int depth, int alpha, int beta, int ply, int ext) {
+        stats.nodes++;
+        tick();
+        stats.max_ply = max(stats.max_ply, ply);
+        if (depth <= 0)
+            return {quiet(b, alpha, beta, ply), {}};
+        bool check = b.check();
+        if (draw(b, ply))
+            return {check && b.moves(false, true).empty() ? -Mate + ply : 0, {}};
+        if (ply && !b.clock && count(b.all()) <= 4) {
+            int exact = tableScore(b, ply);
+            if (exact != Infinity)
+                return {exact, {}};
+        }
+        Key k = key(b);
+        stats.tt_probes++;
+        Move hash;
+        if (auto it = table.entries.find(k); it != table.entries.end()) {
+            Entry e = it->second;
+            hash = e.move;
+            int v = adjust(e.score, -ply);
+            if (e.depth >= depth && e.usable(v, alpha, beta)) {
+                stats.tt_hits++;
+                return {v, e.move};
+            }
+        }
+        Bits minors = b.p[Knight] | b.p[Bishop];
+        bool sparse = !(b.p[Rook] | b.p[Queen]) && count(minors) <= 2;
+        // A null move is followed by a board with unchanged occupancy.
+        bool lastReal = !past.empty() && past.back().all() != b.all();
+        if (!sparse && !check && depth >= 3 && ply && beta == alpha + 1 && lastReal &&
+            abs(beta) < Mate - 1000 && (b.side[b.turn] & ~(b.p[Pawn] | b.p[King]))) {
+            past.push_back(b);
+            int v = -negamax(b.play({}), depth - 3, -beta, -beta + 1, ply + 1, ext).value;
+            past.pop_back();
+            if (v >= beta) {
+                stats.cutoffs++;
+                return {beta, {}};
+            }
+        }
+        auto moves = b.moves();
+        if (moves.empty())
+            return {check ? -Mate + ply : 0, {}};
+        int original = alpha;
+        Result best{-Infinity, {}};
+        // Python orders siblings only after searching the hash move. History
+        // can change in that subtree, so sorting everything up front diverges.
+        if (hash)
+            moves.erase(std::remove(moves.begin(), moves.end(), hash), moves.end());
+        int index = 0;
+        for (;; ++index) {
+            bool firstHash = hash && index == 0;
+            if (index == int(bool(hash)))
+                order(b, moves, ply);
+            if (!firstHash && size_t(index - int(bool(hash))) >= moves.size())
+                break;
+            Move m = firstHash ? hash : moves[index - int(bool(hash))];
+            bool capture = b.capture(m);
+            int r = sparse && (b.p[Pawn] & bit(m.from)) ? (m.to ^ (b.turn ? 0 : 56)) / 8 : 0;
+            Board child = b.play(m);
+            bool gives = child.check();
+            bool lever = r == 4 && !capture && !ext &&
+                         (geo.pawn[b.turn][m.to] & child.p[Pawn] & child.side[child.turn]);
+            bool liquidation = sparse && capture && minors && !(child.p[Knight] | child.p[Bishop]);
+            bool extend = ((liquidation || gives) && ext < 3) || lever ||
+                          (r >= 5 && !capture && !m.promo && ext < 2);
+            int d = depth - 1 + extend;
+            past.push_back(b);
+            auto visit = [&](int n, int a, int z) {
+                return -negamax(child, n, -z, -a, ply + 1, ext + extend).value;
+            };
+            int v;
+            if (!index)
+                v = visit(d, alpha, beta);
+            else {
+                int reduction = 0;
+                if (index >= 3 && depth >= 3 && !check && !gives && (!sparse || (ply && r < 3)) &&
+                    !capture && !m.promo)
+                    reduction = (!sparse && index >= 10 && depth >= 5) ? 2 : 1;
+                v = visit(d - reduction, alpha, alpha + 1);
+                if (reduction && v > alpha)
+                    v = visit(d, alpha, alpha + 1);
+                if (v > alpha && v < beta)
+                    v = visit(d, alpha, beta);
+            }
+            past.pop_back();
+            if (v > best.value)
+                best = {v, m};
+            if (v > alpha) {
+                alpha = v;
+                if (!capture && !m.promo)
+                    history[b.turn][m.from][m.to] += depth * depth;
+            }
+            if (alpha >= beta) {
+                stats.cutoffs++;
+                if (!capture && !m.promo) {
+                    auto &pair = killers[ply];
+                    if (!(m == pair[0]) && !(m == pair[1]))
+                        pair = {m, pair[0]};
+                }
+                break;
+            }
+        }
+        table.store(k,
+                    {depth, adjust(best.value, ply), bound(best.value, original, beta), best.move});
+        return best;
+    }
+    Result run(const Board &root, int limit, int &reached) {
+        int n = count(root.all());
+        limit += n <= 6 ? 3 : n <= 10 ? 2 : n <= 16 ? 1 : 0;
+        Result best{0, {}};
+        for (int d = 1; d <= limit; d++) {
+            int a = d <= 2 ? -Infinity : best.value - 50, z = d <= 2 ? Infinity : best.value + 50;
+            Result v = negamax(root, d, a, z, 0, 0);
+            if (v.value <= a || v.value >= z)
+                v = negamax(root, d, -Infinity, Infinity, 0, 0);
+            best.value = v.value;
+            if (v.move)
+                best.move = v.move;
+            reached = d;
+            if (abs(v.value) >= Mate - d)
+                break;
+        }
+        if (!best.move) {
+            auto legal = root.moves();
+            auto it = table.entries.find(key(root));
+            if (it != table.entries.end() &&
+                std::find(legal.begin(), legal.end(), it->second.move) != legal.end())
+                best.move = it->second.move;
+            else if (!legal.empty())
+                best.move = legal.front();
+        }
+        if (!root.turn)
+            best.value = -best.value;
+        return best;
+    }
+};
+} // namespace evergreen

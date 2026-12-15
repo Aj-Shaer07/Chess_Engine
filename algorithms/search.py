@@ -438,7 +438,7 @@ def iterative_deepening(board, max_depth, engine_is_black=True, *, cancelled=Non
 # -------------------------------------------------
 # UI HELPER (FOR GUI / TERMINAL)
 # -------------------------------------------------
-def search_with_info(board, max_depth, engine_is_black=True, *, cancelled=None):
+def search_with_info(board, max_depth, engine_is_black=True, *, cancelled=None, backend=None):
     # ── Opening book: Polyglot lookup ──
     book_loaded = False
     try:
@@ -504,6 +504,9 @@ def search_with_info(board, max_depth, engine_is_black=True, *, cancelled=None):
                 "max_qply": 0,
             }
             return tb_move, info
+
+    if backend is not None:
+        return backend(board, max_depth, cancelled)
 
     move, value, depth, stats, elapsed = iterative_deepening(
         board, max_depth, engine_is_black=engine_is_black,
