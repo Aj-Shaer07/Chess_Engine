@@ -16,7 +16,7 @@ FastAPI serves the website from `web/` without a frontend build. The [API docs](
 
 ## C++ search
 
-Play and Analysis use the same native engine. Python handles request validation, the opening book, Syzygy probes, game state and notation. C++ handles search, move generation, ordering, the transposition table and evaluation. It reads the numeric tables from `algorithms/evaluation.py` at startup. Restart the server after changing the tables.
+Play and Analysis use the same native engine. Python handles request validation, the opening book, Syzygy probes, game state and notation. C++ handles search, move generation, ordering, the transposition table and evaluation. It reads the base numeric tables from `algorithms/evaluation.py` at startup. Restart the server after changing the tables.
 
 On Windows with 64-bit CPython, stop the local server before building. Use the same interpreter for the build and Uvicorn.
 
@@ -28,9 +28,22 @@ python -m uvicorn api:app --host 127.0.0.1 --port 8127
 
 Check [local health](http://127.0.0.1:8127/health) for `"engine": "cpp"`. If the extension is absent, the web server falls back to the original Python engine. Set `EVERGREEN_ENGINE=python` before startup to force that reference implementation. The standalone Python search and match scripts remain available.
 
-Run `python -m unittest test_native` after building. The tests compare move order, static evaluations, search decisions, node counts, cache hits and cutoffs. They include castling, en passant, promotions, repetition, tablebase transitions and cancellation. Run `python -m unittest` for the complete Python suite.
+Run `python -m unittest test_native` after building. Reference mode (`native.new_engine(reference=True)`) preserves the original C++ port for comparisons with Python. The tests compare move order, static evaluations, search decisions, node counts, cache hits and cutoffs. They include castling, en passant, promotions, repetition, tablebase transitions and cancellation. Run `python -m unittest` for the complete Python suite.
 
-For a longer comparison, run `python benchmark_native.py --samples 1000`. It replays the game ending at 30.Kf5, clears both caches for each depth from 4 to 6, compares search statistics, plays the position with colors swapped at depth 3, and runs additional deterministic shallow searches. Timings are local to the machine running the test.
+For a longer comparison of the original port with Python, run `python benchmark_native.py --samples 1000`. It replays the game ending at 30.Kf5, clears both caches for each depth from 4 to 6, compares search statistics, plays the position with colors swapped at depth 3, and runs additional deterministic shallow searches. Timings are local to the machine running the test.
+
+## Depth 6 strength comparison
+
+The default C++ engine keeps transposition entries within one root search, gives forcing pawn attacks priority and reduces their search less. It also scores loose pieces, favorable attacks and exposed king files. The original Python fallback and native reference mode retain the previous logic. Rebuild the extension after updating the source.
+
+The opponent was the saved C++ binary from `3b28359`. Each opening was played twice with colors reversed, depth 6 for both sides, no random book and no clock. Both used the same endgame extensions, Syzygy tables and claimable draws. Games still running after 240 additional plies are listed separately.
+
+| Games | Wins | Draws | Losses | Unfinished | Mean search ms, new / old |
+|---|---:|---:|---:|---:|---:|
+| [12 original openings](depth6-main.pgn) | 13 | 5 | 5 | 1 | 360 / 268 |
+| [12 additional openings](depth6-extra.pgn) | 10 | 7 | 6 | 1 | 293 / 181 |
+
+The results favor the new engine in these positions. The timings were measured with concurrent games on one computer. Timed play and performance on Render can differ. To repeat, save the old `_evergreen` extension outside the project before rebuilding, then run `python match_native.py --baseline PATH_TO_OLD_EXTENSION --workers 10 --output main.pgn`. Repeat with `--extra --output extra.pgn` instead of `--output main.pgn`.
 
 ## Time controls
 

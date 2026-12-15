@@ -13,8 +13,11 @@ except ModuleNotFoundError as exc:
     _evergreen = None
 
 
-def new_engine():
-    return _evergreen.Engine(evaluation) if _evergreen else None
+def new_engine(*, reference=False):
+    """Reference mode retains the original Python-compatible search for comparison."""
+    if not _evergreen:
+        return None
+    return _evergreen.Engine(evaluation, improved=False) if reference else _evergreen.Engine(evaluation)
 
 
 engine = None if os.environ.get("EVERGREEN_ENGINE") == "python" else new_engine()

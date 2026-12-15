@@ -103,6 +103,9 @@ struct Search {
             bool losing = cost > gain && b.attacked(m.to, !b.turn);
             return (losing ? -10000 : 10000) + 10 * gain - cost;
         }
+        if (w.improved && ply >= 0 && (bit(m.from) & b.p[Pawn]) &&
+            (geo.pawn[b.turn][m.to] & b.side[!b.turn] & ~(b.p[Pawn] | b.p[King])))
+            return 900;
         if (ply < 0)
             return 0;
         auto &pair = killers[ply];
@@ -259,6 +262,16 @@ struct Search {
                 if (index >= 3 && depth >= 3 && !check && !gives && (!sparse || (ply && r < 3)) &&
                     !capture && !m.promo)
                     reduction = (!sparse && index >= 10 && depth >= 5) ? 2 : 1;
+                // Do not shorten a forcing pawn attack, or take two plies
+                // off a move near the root of the principal variation.
+                if (w.improved && reduction) {
+                    if ((bit(m.to) & child.p[Pawn]) &&
+                        (geo.pawn[b.turn][m.to] & child.side[child.turn] &
+                         ~(child.p[Pawn] | child.p[King])))
+                        reduction = 0;
+                    else if (ply < 2 || beta > alpha + 1)
+                        reduction = 1;
+                }
                 v = visit(d - reduction, alpha, alpha + 1);
                 if (reduction && v > alpha)
                     v = visit(d, alpha, alpha + 1);
@@ -288,6 +301,12 @@ struct Search {
         return best;
     }
     Result run(const Board &root, int limit, int &reached) {
+        // Reuse bounds across iterations, never across unrelated searches.
+        // Old cutoffs and hash moves otherwise change which lines get reduced.
+        if (w.improved) {
+            table.entries.clear();
+            table.fifo.clear();
+        }
         int n = count(root.all());
         limit += n <= 6 ? 3 : n <= 10 ? 2 : n <= 16 ? 1 : 0;
         Result best{0, {}};

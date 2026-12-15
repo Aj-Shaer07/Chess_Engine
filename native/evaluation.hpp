@@ -3,6 +3,7 @@
 namespace evergreen {
 // Numeric tables are loaded once from algorithms.evaluation.
 struct Weights {
+    bool improved = true;
     int mg[7][64]{}, eg[7][64]{}, material[7]{}, endMaterial[7]{}, value[7]{};
     int mobility[6][3]{}, passMG[8]{}, passEG[8]{};
 };
@@ -142,11 +143,21 @@ inline int evaluate(const Board &b, const Weights &w) {
             eg += 20 * count(pawns) + 12 * count(pawns & attacks & front(c ? 24 : 32, c)) -
                   10 * count(weak & front(c ? 24 : 32, c) & ~passed);
         }
+        // Count attacks on loose pieces once per target. A minor attacking
+        // an exchange or a rook attacking the queen also forces a response.
+        Bits threats = 0, favorable = 0;
         int pressure = count(attacks & zone);
         for (int t = Knight; t <= Queen; t++) {
             for (Bits todo = own & p[t]; todo;) {
                 int s = take(todo);
                 Bits moves = b.attacks(s, t);
+                if (w.improved && phase > 4) {
+                    threats |= moves;
+                    if (t == Knight || t == Bishop)
+                        favorable |= moves & (p[Rook] | p[Queen]);
+                    if (t == Rook)
+                        favorable |= moves & p[Queen];
+                }
                 int mobility = count(moves & safe);
                 pressure += w.mobility[t][2] * count(moves & zone);
                 mg += w.material[t] + w.mg[t][s ^ flip] + w.mobility[t][0] * mobility;
@@ -166,6 +177,22 @@ inline int evaluate(const Board &b, const Weights &w) {
                     eg -= 19;
                 }
             }
+        }
+        if (w.improved && phase > 4) {
+            Bits targets = threats & b.side[!c] & ~(p[Pawn] | p[King]);
+            for (Bits todo = targets; todo;) {
+                int sq = take(todo);
+                if (!b.attacked(sq, !c)) {
+                    mg += 32;
+                    eg += 24;
+                } else if (favorable & bit(sq)) {
+                    mg += 20;
+                    eg += 14;
+                }
+            }
+            // Penalize a king on a pawnless file while enemy heavy pieces remain.
+            if ((b.side[!c] & p[Queen]) && !(pawns & file(k)))
+                mg -= (p[Pawn] & file(k)) ? 17 : 32;
         }
         mg += min(150, pressure * pressure / 3);
         if (b.side[!c] == bit(target)) {

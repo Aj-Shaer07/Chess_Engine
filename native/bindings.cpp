@@ -57,7 +57,7 @@ struct Engine {
     Weights w;
     Table table;
     std::mutex mutex;
-    explicit Engine(py::object module) : w(load_weights(module)) {}
+    Engine(py::object module, bool improved) : w(load_weights(module)) { w.improved = improved; }
     py::dict run(py::object board, int depth, py::object poll, py::object probe) {
         if (depth < 1 || depth > 16)
             throw py::value_error("Invalid search depth");
@@ -110,8 +110,8 @@ struct Engine {
     }
 };
 PYBIND11_MODULE(_evergreen, m) {
-    py::class_<Engine>(m, "Engine")
-        .def(py::init<py::object>())
+    py::class_<Engine>(m, "Engine", py::module_local())
+        .def(py::init<py::object, bool>(), py::arg("module"), py::arg("improved") = true)
         .def("search", &Engine::run)
         .def("evaluate", [](Engine &e, py::object board) { return evaluate(checked(board), e.w); })
         .def("legal",

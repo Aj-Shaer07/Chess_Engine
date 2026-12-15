@@ -1,5 +1,6 @@
 """Reproduce the migration checks. Run from the repository root."""
 import argparse
+from functools import partial
 from time import perf_counter
 
 import chess
@@ -13,15 +14,19 @@ Qd1 Nc6 g4 Qf6 Qd3 e4 Qc3 exf3 Bd1 Ne5 gxh5 Bc4+ Kf2 Qh4+ Ke3 Qg5+ Kf2 Qg2+
 Ke3 Re8 Kf4 g5+ Kf5"""
 
 
+reference = native.new_engine(reference=True)
+reference_run = partial(native.run, instance=reference)
+
+
 def reset():
-    native.engine.clear()
+    reference.clear()
     transposition.clear()
 
 
 def compare(board, depth):
     outputs = []
     times = []
-    for backend in (None, native.run):
+    for backend in (None, reference_run):
         reset()
         start = perf_counter()
         move, info = search.search_with_info(board, depth, backend=backend)
@@ -41,7 +46,7 @@ def play(board, native_side):
     for _ in range(80):
         if b.is_game_over(claim_draw=True):
             break
-        engine = native.run if b.turn == native_side else None
+        engine = reference_run if b.turn == native_side else None
         move, _ = search.search_with_info(b, 3, backend=engine)
         line.append(b.san(move))
         b.push(move)
@@ -52,7 +57,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--samples", type=int, default=0, help="additional shallow search comparisons")
     args = parser.parse_args()
-    if native.engine is None:
+    if reference is None:
         parser.error("Build the native extension and enable it first")
     b = chess.Board()
     for san in GAME.split():
@@ -67,7 +72,7 @@ if __name__ == "__main__":
         for b in positions(args.samples * 5, seed=69):
             if len(b.piece_map()) <= 16 or b.is_repetition(3):
                 continue
-            compare_search(b, 1 if done % 20 else 2, native.engine)
+            compare_search(b, 1 if done % 20 else 2, reference)
             done += 1
             if done == args.samples:
                 break

@@ -32,7 +32,7 @@ def compare_search(board, depth, engine):
 class NativeTests(unittest.TestCase):
     def setUp(self):
         transposition.clear()
-        self.engine = native.new_engine()
+        self.engine = native.new_engine(reference=True)
 
     def compare(self, board):
         self.assertEqual(self.engine.legal(board), [m.uci() for m in board.legal_moves], board.fen())
@@ -75,3 +75,34 @@ class NativeTests(unittest.TestCase):
         with self.assertRaises(search.SearchStopped):
             native.run(board, 6, lambda: True, instance=self.engine)
         self.assertEqual(board.fen(), chess.STARTING_FEN)
+
+
+@unittest.skipUnless(native._evergreen, "build the native extension to run strength tests")
+class ImprovedEngineTests(unittest.TestCase):
+    def test_sicilian_with_and_without_prior_searches(self):
+        board = chess.Board()
+        engine = native.new_engine()
+        for move in ("e4 c5 Nf3 e6 d4 cxd4 Nxd4 Nc6 Nc3 Qc7 Be3 a6 Be2 Nf6 "
+                     "O-O Bb4 Na4 Be7 Nxc6 bxc6 Bb6 Qf4 Bd3 Nxe4 Be3 Qe5 "
+                     "Nb6 Rb8 Nc4 Qd5 Qg4").split():
+            board.push_san(move)
+            if not board.turn and 11 <= board.fullmove_number < 16:
+                native.run(board, 6, instance=engine)
+        warm, info = native.run(board, 6, instance=engine)
+        cold, other = native.run(board, 6, instance=native.new_engine())
+        self.assertEqual(info["depth"], 6)
+        self.assertEqual(warm, cold)
+        self.assertEqual(info["eval_cp"], other["eval_cp"])
+        self.assertEqual(board.san(warm), "f5")
+
+    def test_depth_six_winning_attack(self):
+        board = chess.Board("r3r1k1/1p3p2/p7/4nKpP/2b5/1NQ2p1P/PPP3q1/R2B3R b - - 1 30")
+        move, info = native.run(board, 6, instance=native.new_engine())
+        self.assertEqual(info["depth"], 6)
+        self.assertEqual(board.san(move), "Be6+")
+        self.assertLess(info["eval_cp"], -800)
+
+    def test_evaluation_symmetry(self):
+        engine = native.new_engine()
+        for board in positions(300):
+            self.assertEqual(engine.evaluate(board), -engine.evaluate(board.mirror()))
