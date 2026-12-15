@@ -39,6 +39,7 @@ class SearchStats:
     # and clock decay, but not on castling rights or en passant.
     _scores: dict = field(default_factory=dict, repr=False)
 
+    _tactics: dict = field(default_factory=dict, repr=False)
     stop: Optional[Callable[[], bool]] = field(default=None, repr=False)
 
     def stand_pat(self, board):
@@ -87,6 +88,26 @@ def quiescence(board, alpha, beta, ply, stats: SearchStats):
     if ply > stats.max_qply:
         stats.max_qply = ply
 
+    # After a capture or pawn move no earlier board can repeat. Include
+    # ply for mate distances. Keep bounds local to this one root search.
+    if not board.halfmove_clock and ply:
+        key = (board.pawns, board.knights, board.bishops, board.rooks,
+               board.queens, board.kings, board.occupied_co[1], board.turn,
+               board.castling_rights, board.ep_square, ply)
+        cached = stats._tactics.get(key)
+        if cached:
+            score, bound = cached
+            if not bound or (bound > 0 and score >= beta) or (bound < 0 and score <= alpha):
+                return score
+        score = _tactical_score(board, alpha, beta, ply, stats)
+        if len(stats._tactics) >= 32768 and not cached:
+            stats._tactics.clear()
+        stats._tactics[key] = (score, 1 if score >= beta else -1 if score <= alpha else 0)
+        return score
+    return _tactical_score(board, alpha, beta, ply, stats)
+
+
+def _tactical_score(board, alpha, beta, ply, stats):
     if ply and not board.halfmove_clock and chess.popcount(board.occupied) <= 4:
         exact = _table_score(board, ply)
         if exact is not None:
@@ -114,7 +135,8 @@ def quiescence(board, alpha, beta, ply, stats: SearchStats):
         if candidates:
             moves.extend(board.generate_legal_moves(candidates, ~board.occupied))
 
-    moves = order_moves(board, moves)
+    if len(moves) > 1:
+        moves = order_moves(board, moves)
     for move in moves:
         board.push(move)
         score = -quiescence(board, -beta, -alpha, ply + 1, stats)
@@ -131,6 +153,18 @@ def quiescence(board, alpha, beta, ply, stats: SearchStats):
 # -------------------------------------------------
 # NEGAMAX SEARCH WITH ALPHA-BETA + PRUNING
 # -------------------------------------------------
+def _ordered_search_moves(board, tt_move, killers, history):
+    # Try a known legal hash move before generating and sorting siblings.
+    # A beta cutoff on this move skips all remaining work at this node.
+    if tt_move is not None and board.is_legal(tt_move):
+        yield tt_move
+        moves = generate_legal_moves(board)
+        moves.remove(tt_move)
+    else:
+        moves = generate_legal_moves(board)
+    yield from order_moves(board, moves, killers=killers, history=history)
+
+
 def negamax(board, depth, alpha, beta, ply, check_ext_used, stats,
             killers, history):
     """
@@ -189,14 +223,7 @@ def negamax(board, depth, alpha, beta, ply, check_ext_used, stats,
             stats.cutoffs += 1
             return beta, None
 
-    # ── Generate and order moves ──
-    moves = generate_legal_moves(board)
-    ply_killers = killers.get(ply, [])
-    moves = order_moves(board, moves, tt_move=tt_move,
-                        killers=ply_killers, history=history)
-
-    if not moves:
-        return (-MATE_SCORE + ply if in_check else 0), None
+    moves = _ordered_search_moves(board, tt_move, killers.get(ply), history)
 
     best_move = None
     best_value = -float("inf")
@@ -286,6 +313,9 @@ def negamax(board, depth, alpha, beta, ply, check_ext_used, stats,
                     if len(killers[ply]) > 2:
                         killers[ply].pop()
             break
+
+    if not moves_searched:
+        return (-MATE_SCORE + ply if in_check else 0), None
 
     store(board, depth, best_value, best_move, original_alpha, beta, ply=ply)
     return best_value, best_move
@@ -395,6 +425,7 @@ def iterative_deepening(board, max_depth, engine_is_black=True, *, cancelled=Non
             break
 
     stats._scores.clear()
+    stats._tactics.clear()
     elapsed = time.monotonic() - start
 
     # Convert negamax score back to White-positive convention for display

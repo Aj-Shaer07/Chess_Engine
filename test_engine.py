@@ -54,6 +54,28 @@ class EngineTests(unittest.TestCase):
         board.push(move)
         self.assertEqual(evaluate(board, 1), score)
 
+    def test_hash_move_cutoff_skips_sibling_generation(self):
+        board = chess.Board()
+        first = chess.Move.from_uci("e2e4")
+        moves = search._ordered_search_moves(board, first, [], {})
+        with patch.object(search, "generate_legal_moves", side_effect=AssertionError):
+            self.assertEqual(next(moves), first)
+        self.assertCountEqual([first, *moves], list(board.legal_moves))
+
+    def test_tactical_cache_checks_bounds_and_ply(self):
+        board = chess.Board("7k/6Q1/6K1/8/8/8/8/8 b - - 0 1")
+        stats = search.SearchStats()
+        for ply in (3, 4):
+            score = search.quiescence(board, -MATE_SCORE, MATE_SCORE, ply, stats)
+            self.assertEqual(score, -MATE_SCORE + ply)
+        board = chess.Board()
+        # A narrow-window fail low is only an upper bound.
+        search.quiescence(board, 500, 501, 2, stats)
+        score = search.quiescence(board, -1000, 1000, 2, stats)
+        self.assertEqual(score, static_score(board))
+        with patch.object(search, "_tactical_score", side_effect=AssertionError):
+            self.assertEqual(search.quiescence(board, -1000, 1000, 2, stats), score)
+
     def test_quiet_promotion(self):
         board = chess.Board("8/P7/8/8/8/8/5k2/7K w - - 0 1")
         score = search.quiescence(board, -MATE_SCORE, MATE_SCORE, 0, search.SearchStats())
