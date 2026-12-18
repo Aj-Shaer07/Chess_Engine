@@ -76,11 +76,35 @@ inline bool advanced_pair(const Board &b, const Weights &w) {
     return false;
 }
 
+// Once the heavy pieces are gone a bishop can defend squares the
+// opposing bishop can never contest. Scale only the positional score.
+inline int bishop_scale(const Board &b, const Pawns &strong, bool c) {
+    Bits pawns = b.p[Pawn], own = pawns & b.side[c];
+    int surplus = count(own) - count(pawns & b.side[!c]);
+    int scale = 10 + 25 * max(0, surplus - 1);
+    int free = 0;
+    for (Bits todo = strong.passed; todo;) {
+        int s = take(todo), next = s + step(c);
+        if ((b.all() & bit(next)) || b.attacked(next, !c))
+            continue;
+        ++free;
+        int r = (s ^ (c ? 0 : 56)) / 8;
+        if (r == 6 && !b.attacked(s, !c))
+            return 100;
+        scale = max(scale, r >= 5 ? 65 : 40);
+    }
+    if (free >= 2)
+        scale = max(scale, 85);
+    return min(scale, 100);
+}
+
 inline int evaluate(const Board &b, const Weights &w) {
     auto &p = b.p;
     Bits white = b.side[1] & p[Pawn], black = b.side[0] & p[Pawn];
     Pawns structure[] = {pawn_score(w, false, black, white), pawn_score(w, true, white, black)};
     int phase = min(24, count(p[Knight] | p[Bishop]) + 2 * count(p[Rook]) + 4 * count(p[Queen]));
+    bool opposite = !p[Knight] && count(p[Bishop]) == 2 && (p[Bishop] & light) &&
+                    (p[Bishop] & ~light) && (p[Bishop] & b.side[0]) && (p[Bishop] & b.side[1]);
     int total = 0, race[] = {99, 99};
     for (bool c : {true, false}) {
         int sign = c ? 1 : -1, flip = c ? 0 : 56, k = b.king(c), target = b.king(!c);
@@ -207,6 +231,19 @@ inline int evaluate(const Board &b, const Weights &w) {
                 }
                 if (t == Rook && !(pawns & file(s)))
                     mg += (file(s) & p[Pawn]) ? 11 : 22;
+                // A heavy piece can exploit checks on squares the other
+                // bishop cannot cover. This pressure vanishes after trades.
+                if (opposite && t == Bishop && (p[Queen] | p[Rook]) & own) {
+                    int holes = count(moves & zone & safe);
+                    mg += 12 * holes;
+                    eg += 8 * holes;
+                }
+                if (t == Rook && !(p[Queen] | p[Bishop] | p[Knight])) {
+                    Bits targets = moves & b.side[!c] & p[Pawn] & ~hostile;
+                    eg += 9 * count(targets);
+                    if ((s ^ flip) / 8 == 6 && ((target ^ flip) / 8 == 7 || targets))
+                        eg += 18;
+                }
                 if (bit(s) & hostile) {
                     mg -= 27;
                     eg -= 19;
@@ -243,6 +280,8 @@ inline int evaluate(const Board &b, const Weights &w) {
         total += sign * (mg * phase + eg * (24 - phase));
     }
     int score = total / 24 + (b.turn ? 10 : -10);
+    if (phase == 2 && opposite)
+        score = score * bishop_scale(b, structure[score > 0], score > 0) / 100;
     if (!phase && abs(race[0] - race[1]) > 2)
         score += race[1] < race[0] ? 350 : -350;
     if (b.clock > 60)

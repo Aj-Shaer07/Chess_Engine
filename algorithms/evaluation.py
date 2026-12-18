@@ -263,6 +263,26 @@ _DISTANCE = tuple(tuple(chess.square_distance(a, b) for b in chess.SQUARES)
                   for a in chess.SQUARES)
 
 
+def _bishop_scale(board, passed, color):
+    """Estimate winning chances with only opposite-colored bishops and pawns."""
+    own = board.pawns & board.occupied_co[color]
+    surplus = chess.popcount(own) - chess.popcount(board.pawns & board.occupied_co[not color])
+    scale = 10 + 25 * max(0, surplus - 1)
+    free = 0
+    for sq in chess.scan_forward(passed):
+        block = sq + (8 if color else -8)
+        if board.occupied & chess.BB_SQUARES[block] or board.is_attacked_by(not color, block):
+            continue
+        free += 1
+        rank = (sq ^ (0 if color else 56)) >> 3
+        if rank == 6 and not board.is_attacked_by(not color, sq):
+            return 100
+        scale = max(scale, 65 if rank >= 5 else 40)
+    if free >= 2:
+        scale = max(scale, 85)
+    return min(scale, 100)
+
+
 def static_score(board):
     """White-relative positional score. Search handles terminal nodes separately."""
     white = board.occupied_co[chess.WHITE] & board.pawns
@@ -271,6 +291,9 @@ def static_score(board):
     kings = (board.king(False), board.king(True))
     phase = min(TOTAL_PHASE, chess.popcount(board.knights | board.bishops)
                 + 2 * chess.popcount(board.rooks) + 4 * chess.popcount(board.queens))
+    opposite = (not board.knights and chess.popcount(board.bishops) == 2
+                and board.bishops & chess.BB_LIGHT_SQUARES and board.bishops & chess.BB_DARK_SQUARES
+                and board.bishops & board.occupied_co[0] and board.bishops & board.occupied_co[1])
     total = 0
     race = [99, 99] if phase == 0 else None
     for color, sign in ((True, 1), (False, -1)):
@@ -414,10 +437,19 @@ def static_score(board):
                         eg += 17
                     if structure[not color][3] & chess.BB_FILES[sq & 7] & _FRONT[color][sq]:
                         eg += 24
+                if opposite and pt == chess.BISHOP and own & (board.queens | board.rooks):
+                    holes = chess.popcount(moves & zone & safe)
+                    mg += 12 * holes
+                    eg += 8 * holes
                 if pt == chess.ROOK:
                     file = chess.BB_FILES[sq & 7]
                     if not pawns & file:
                         mg += 11 if file & board.pawns else 22
+                    if not (board.queens | board.bishops | board.knights):
+                        targets = moves & board.occupied_co[not color] & board.pawns & ~structure[not color][2]
+                        eg += 9 * chess.popcount(targets)
+                        if (sq ^ flip) >> 3 == 6 and ((target ^ flip) >> 3 == 7 or targets):
+                            eg += 18
                 if chess.BB_SQUARES[sq] & structure[not color][2]:
                     mg -= 27
                     eg -= 19
@@ -431,6 +463,9 @@ def static_score(board):
         total += sign * (mg * phase + eg * (TOTAL_PHASE - phase))
 
     score = int(total / TOTAL_PHASE) + (10 if board.turn else -10)
+    if phase == 2 and opposite:
+        stronger = score > 0
+        score = int(score * _bishop_scale(board, structure[stronger][3], stronger) / 100)
     # Near-simultaneous promotions need search to resolve checks.
     if race and abs(race[0] - race[1]) > 2:
         score += 350 if race[1] < race[0] else -350

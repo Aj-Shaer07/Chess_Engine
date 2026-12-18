@@ -40,6 +40,12 @@ Run `python -m unittest test_native` after building. Reference mode (`native.new
 
 For a longer comparison of the original port with Python, run `python benchmark_native.py --samples 1000`. It replays the game ending at 30.Kf5, clears both caches for each depth from 4 to 6, compares search statistics, plays the position with colors swapped at depth 3, and runs additional deterministic shallow searches. Timings are local to the machine running the test.
 
+## Trading into bishop endings
+
+With one bishop per side on opposite colors and no knights, Evergreen rewards bishop pressure near the enemy king while a friendly rook or queen can help. Once the heavy pieces leave, it discounts a material advantage when there is no safe pawn advance. Extra pawns, multiple free passers and imminent promotion reduce that discount. This heuristic changes move selection without declaring a draw or overriding a tablebase result.
+
+In pure rook endings, Evergreen also rewards attacks on pawns that lack pawn protection and seventh-rank activity against pawns or a king on the back rank. The search depth and tablebase limits are unchanged.
+
 ## Connected passed pawns
 
 The native and Python evaluations give a larger bonus to advanced passed pawns that are level or one rank apart on adjacent files. A blocked route or nearby defending king reduces the bonus. A rook with a clear line behind an advanced passer earns extra credit.

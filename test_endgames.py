@@ -53,6 +53,24 @@ class EndgameTests(unittest.TestCase):
         board = chess.Board("7k/6Q1/8/8/8/8/8/K7 b - - 0 1")
         self.assertEqual(tablebase.tablebase_move_for_root(board).uci(), "h8g7")
 
+class BishopEndingTests(unittest.TestCase):
+    def test_blockade_and_counterexamples(self):
+        from algorithms.evaluation import static_score
+
+        # The bishop on c6 can defend both a4 and g2.
+        fortress = chess.Board("8/8/2B5/p7/P6p/1k4p1/5bP1/7K b - - 1 73")
+        self.assertLess(abs(static_score(fortress)), 50)
+        self.assertEqual(static_score(fortress), -static_score(fortress.mirror()))
+
+        # A same-colored bishop can challenge the defender.
+        same = chess.Board("8/8/2B5/p7/P6p/1k4p1/4b1P1/7K b - - 1 73")
+        self.assertLess(static_score(same), -200)
+        # Opposite colors alone must never cancel an imminent promotion.
+        promotion = chess.Board("7k/P7/6b1/8/8/8/5B2/7K w - - 0 1")
+        self.assertGreater(static_score(promotion), 300)
+        self.assertEqual(static_score(promotion), -static_score(promotion.mirror()))
+
+
 class PasserTests(unittest.TestCase):
     def bonus(self, fen, weight="_CONNECTED"):
         from algorithms import evaluation

@@ -51,6 +51,10 @@ class NativeTests(unittest.TestCase):
             "8/8/5kPp/4b2P/4p3/P7/2K5/8 w - - 2 78",
             "7k/8/8/8/8/8/8/K1BN4 w - - 63 32",
             "8/ppp5/8/PPP5/8/7k/8/6K1 w - - 0 1",
+            "8/8/1p6/p5k1/P2p1bpp/1P1B4/2P3P1/4rR1K b - - 4 60",
+            "8/8/2B5/p7/P6p/1k4p1/5bP1/7K b - - 1 73",
+            "7k/P7/6b1/8/8/8/5B2/7K w - - 0 1",
+            "7k/R5p1/8/8/8/8/6P1/4r2K w - - 0 1",
             "2r5/R4pk1/5bp1/P1B1p2p/1P2p3/3qQ1PP/5PK1/8 b - - 1 35",
             "3r4/R4pk1/5bp1/P1B1p2p/1P6/3p2PP/5PK1/8 w - - 0 37",
         ]:
@@ -81,6 +85,22 @@ class NativeTests(unittest.TestCase):
 
 @unittest.skipUnless(native._evergreen, "build the native extension to run strength tests")
 class ImprovedEngineTests(unittest.TestCase):
+    def test_keep_rook_against_opposite_bishop_fortress(self):
+        board = chess.Board("8/8/1p6/p5k1/P2p1bpp/1P1B4/2P3P1/4rR1K b - - 4 60")
+        engine = native.new_engine()
+        for depth in (6, 8):
+            for position in (board, board.mirror()):
+                move, info = native.run(position, depth, instance=engine)
+                # The existing 11-16 piece extension adds one ply.
+                self.assertEqual(info["depth"], depth + 1)
+                self.assertEqual(position.piece_type_at(move.from_square), chess.ROOK)
+                self.assertFalse(position.is_capture(move))
+                self.assertGreater(abs(info["eval_cp"]), 100)
+        board.push_san("Rxf1+")
+        board.push_san("Bxf1")
+        _, info = native.run(board, 8, instance=engine)
+        self.assertLess(abs(info["eval_cp"]), 50)
+
     def test_rook_support_before_queen_trade(self):
         # After 35.Qe3 the pawn recapturing on d3 needs the rook behind it
         # to compete with the connected a- and b-pawns.
