@@ -1,6 +1,7 @@
 #include "search.hpp"
 #include <chrono>
 #include <mutex>
+#include <memory>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 namespace py = pybind11;
@@ -59,12 +60,21 @@ struct Engine {
     Weights w;
     Table table;
     std::mutex mutex;
-    Engine(py::object module, bool improved) : w(load_weights(module)) { w.improved = improved; }
+    std::unique_ptr<const Network> net;
+    bool verify;
+    Engine(py::object module, bool improved, py::object data, bool verify)
+        : w(load_weights(module)), verify(verify) {
+        w.improved = improved;
+        if (!data.is_none())
+            net = std::make_unique<Network>(data.cast<std::string>());
+    }
     py::dict run(py::object board, int depth, py::object poll, py::object probe, int localPieces) {
         if (depth < 1 || depth > 16)
             throw py::value_error("Invalid search depth");
         Board root = checked(board);
         Search s(w, table);
+        s.net = net.get();
+        s.verify = verify;
         s.localPieces = std::clamp(localPieces, 0, 6);
         auto copy = board.attr("copy")();
         while (py::len(copy.attr("move_stack")) && s.past.size() < size_t(root.clock)) {
@@ -114,10 +124,14 @@ struct Engine {
 };
 PYBIND11_MODULE(_evergreen, m) {
     py::class_<Engine>(m, "Engine", py::module_local())
-        .def(py::init<py::object, bool>(), py::arg("module"), py::arg("improved") = true)
+        .def(py::init<py::object, bool, py::object, bool>(), py::arg("module"), py::arg("improved") = true,
+             py::arg("network") = py::none(), py::arg("verify") = false)
         .def("search", &Engine::run, py::arg("board"), py::arg("depth"), py::arg("poll"),
              py::arg("probe"), py::arg("local_pieces") = 4)
-        .def("evaluate", [](Engine &e, py::object board) { return evaluate(checked(board), e.w); })
+        .def("evaluate", [](Engine &e, py::object board) {
+            Board b = checked(board);
+            return evaluate(b, e.w) + (e.net ? e.net->correction(e.net->refresh(b), b) : 0);
+        })
         .def("legal",
              [](Engine &, py::object board) {
                  std::vector<std::string> out;

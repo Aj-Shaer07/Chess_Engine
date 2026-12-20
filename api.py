@@ -1,10 +1,12 @@
 import asyncio
 import threading
+from functools import partial
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 import chess
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -27,10 +29,18 @@ app.add_middleware(
 # algorithms.transposition uses a global _table dict, so serialize searches
 _search_lock = threading.Lock()
 
+Bot = Literal["nnue-v2", "classical"]
+# The CLI's evaluator override must never change a named web opponent.
+_bots = {"classical": native.new_engine() if native.nnue_enabled else native.engine}
+if native.engine:
+    _bots["nnue-v2"] = native.new_engine(network=native.MODELS["2"])
+DEFAULT_BOT: Bot = "nnue-v2" if "nnue-v2" in _bots else "classical"
+
 
 class EngineMoveRequest(BaseModel):
     fen: Optional[str] = None
     moves: List[str] = Field(default_factory=list)
+    bot: Bot = DEFAULT_BOT
     depth: int = Field(default=4, ge=1, le=8)
 
 
@@ -48,6 +58,7 @@ class EngineStats(BaseModel):
 
 
 class EngineMoveResponse(BaseModel):
+    bot: Bot
     uci: Optional[str]
     san: Optional[str]
     fen: str
@@ -61,7 +72,7 @@ class EngineMoveResponse(BaseModel):
     draw_on_timeout: bool = False
 
 
-def _run_search(board: chess.Board, depth: int, cancelled=None) -> Dict[str, Any]:
+def _run_search(board: chess.Board, depth: int, cancelled=None, bot: Bot = DEFAULT_BOT) -> Dict[str, Any]:
     """Run engine search safely under lock and return JSON-serializable response."""
     engine_is_black = board.turn == chess.BLACK
     with _search_lock:
@@ -70,7 +81,7 @@ def _run_search(board: chess.Board, depth: int, cancelled=None) -> Dict[str, Any
         move, info = engine_search.search_with_info(
             board, depth, engine_is_black=engine_is_black,
             cancelled=cancelled,
-            backend=native.run if native.engine else None,
+            backend=partial(native.run, instance=_bots[bot]) if _bots[bot] else None,
         )
 
     if move is None:
@@ -112,6 +123,10 @@ def health() -> Dict[str, Any]:
     return {
         "status": "ok",
         "engine": "cpp" if native.engine else "python",
+        "default_bot": DEFAULT_BOT,
+        "bots": list(_bots),
+        "nnue_enabled": "nnue-v2" in _bots,
+        "nnue_model": native.MODELS["2"].name if "nnue-v2" in _bots else None,
         "tablebase_loaded": tablebase.is_tablebase_loaded(),
         "tablebase_local_max": tablebase.LOCAL_PIECES,
         "tablebase_online_enabled": tablebase.ONLINE,
@@ -187,10 +202,13 @@ def position(req: PositionRequest):
 
 @app.post("/api/engine-move", response_model=EngineMoveResponse)
 async def engine_move(req: EngineMoveRequest, request: Request = None) -> EngineMoveResponse:
+    if req.bot not in _bots:
+        raise HTTPException(status_code=503, detail="NNUE v2 requires the native engine")
     board = replay(req)
     outcome = engine_search.game_outcome(board)
     if outcome:
         return EngineMoveResponse(
+            bot=req.bot,
             uci=None,
             san=None,
             fen=board.fen(),
@@ -206,14 +224,14 @@ async def engine_move(req: EngineMoveRequest, request: Request = None) -> Engine
     # so undo, restart and closed tabs release the shared engine promptly.
     stopped = threading.Event()
     task = asyncio.create_task(asyncio.to_thread(
-        _run_search, board, req.depth, stopped.is_set
+        _run_search, board, req.depth, stopped.is_set, req.bot
     ))
     try:
         while not task.done():
             await asyncio.wait([task], timeout=0.15)
             if not task.done() and request and await request.is_disconnected():
                 raise HTTPException(status_code=499, detail="Client disconnected")
-        return EngineMoveResponse(**task.result())
+        return EngineMoveResponse(bot=req.bot, **task.result())
     except engine_search.SearchStopped:
         raise HTTPException(status_code=499, detail="Client disconnected")
     finally:
@@ -221,5 +239,15 @@ async def engine_move(req: EngineMoveRequest, request: Request = None) -> Engine
         task.cancel()
 
 
+WEB = Path(__file__).parent / "web"
+
+
+@app.get("/", response_class=HTMLResponse, include_in_schema=False)
+@app.get("/index.html", response_class=HTMLResponse, include_in_schema=False)
+def homepage():
+    html = (WEB / "index.html").read_text(encoding="utf-8")
+    return html.replace('data-default-bot="nnue-v2"', f'data-default-bot="{DEFAULT_BOT}"')
+
+
 # Keep API and documentation routes ahead of the web client.
-app.mount("/", StaticFiles(directory=Path(__file__).parent / "web", html=True), name="web")
+app.mount("/", StaticFiles(directory=WEB, html=True), name="web")

@@ -5,6 +5,6 @@ setup(
     packages=[],
     ext_modules=[Pybind11Extension(
         "_evergreen", ["bindings.cpp"], cxx_std=17,
-        depends=["board.hpp", "evaluation.hpp", "search.hpp"],
+        depends=["board.hpp", "evaluation.hpp", "nnue.hpp", "search.hpp"],
     )],
 )

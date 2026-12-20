@@ -6,7 +6,29 @@ from fastapi import HTTPException
 
 from pydantic import ValidationError
 
+from algorithms import native
 from api import EngineMoveRequest, PositionRequest, engine_move, position
+
+
+class OpponentTests(unittest.TestCase):
+    def test_unknown_bot(self):
+        with self.assertRaises(ValidationError):
+            EngineMoveRequest(bot="random")
+
+    @unittest.skipUnless(native.engine, "Requires the C++ extension")
+    def test_concurrent_opponents(self):
+        fen = "8/8/1p6/p5k1/P2p1bpp/1P1B4/2P3P1/4rR1K b - - 4 60"
+
+        async def play():
+            return await asyncio.gather(*(
+                engine_move(EngineMoveRequest(fen=fen, depth=8, **options))
+                for options in ({}, {"bot": "classical"}, {"bot": "nnue-v2"})
+            ))
+
+        replies = asyncio.run(play())
+        self.assertEqual([(r.bot, r.san) for r in replies], [
+            ("nnue-v2", "Re5"), ("classical", "Re6"), ("nnue-v2", "Re5")
+        ])
 
 
 class PositionTests(unittest.TestCase):

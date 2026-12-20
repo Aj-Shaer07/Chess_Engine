@@ -52,8 +52,18 @@ $("close").onclick=()=>dialog.close();
 const read=(key,fallback)=>JSON.parse(localStorage.getItem("evergreen."+key) || "null") ?? fallback;
 const write=(key,value)=>localStorage.setItem("evergreen."+key,JSON.stringify(value));
 const prefs=read("settings",{sound:true,labels:true,hints:true,theme:"forest"});
-const fresh=(side="w",depth=4)=>({side,depth,positions:[],resigned:false,date:Date.now()});
-let game=read("current",fresh()), cursor=game.positions.length, flipped=game.side==="b";
+const defaultBot=document.documentElement.dataset.defaultBot;
+const bots={
+  "nnue-v2":{name:"NNUE v2",icon:"bot",detail:"Neural evaluation"},
+  classical:{name:"Classical",icon:"castle",detail:"Handcrafted evaluation"}
+};
+const opponents=defaultBot==="classical"?["classical"]:["nnue-v2","classical"];
+function restoreBot(g){
+  if(!opponents.includes(g.bot)) g.bot=g.positions.length?"classical":defaultBot;
+  return g;
+}
+const fresh=(side="w",depth=4,bot=defaultBot)=>({side,depth,bot,positions:[],resigned:false,date:Date.now()});
+let game=restoreBot(read("current",fresh())), cursor=game.positions.length, flipped=game.side==="b";
 let selected=null, busy=false, error=false, stats=false, request=null, audio;
 // An analysis session has its own root and never enters the saved game list.
 let study=false, editing=false, playSession=null, studySession=null;
@@ -140,7 +150,7 @@ function tone(capture=latest()?.san.includes("x")){
 document.addEventListener("pointerdown",()=>{if(prefs.sound && window.AudioContext) audio??=new AudioContext()});
 async function post(path,moves,signal,fen=game.root?.fen,includePremoves=false){
   const response=await fetch("/api/"+path,{method:"POST",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({fen,moves,depth:game.depth,include_premoves:includePremoves}),signal});
+    body:JSON.stringify({fen,moves,bot:game.bot,depth:game.depth,include_premoves:includePremoves}),signal});
   if(!response.ok) throw Error(response.status===400?"Invalid position. Check the kings, pawns and side to move.":"Position unavailable");
   return response.json();
 }
@@ -297,7 +307,7 @@ function depthOptions(prefix=""){
   ).join("");
 }
 function player(side){
-  const you=side===game.side;
+  const you=side===game.side, bot=bots[game.bot];
   const active=(visiblePreview()?side!==game.side:turnAt(cursor)===side) && !finished();
   const pending=you && canQueue() && cursor===end();
   const indicator=queued
@@ -309,9 +319,9 @@ function player(side){
   const clock=!you && !study
     ? `<button id="timeControlButton" title="Choose time control for a new game" aria-label="Time control">${game.clock?display:"Time control"} ▾</button>`
     : display;
-  return `<span class="avatar ${you?"":"bot"}">${icon(you?"user":"bot")}</span>
+  return `<span class="avatar ${you?"":game.bot}">${icon(you?"user":bot.icon)}</span>
     ${you ? `You <span class="badge">${side==="w"?"White":"Black"}</span>`
-          : `Evergreen <select id="liveDepth" aria-label="Engine depth" title="Depth for the next search. Higher levels take longer.">${depthOptions("Depth ")}</select>`}
+          : `<button id="opponent" title="${study?"Edit position":"New game"} with another bot">${bot.name} &#9662;</button> <select id="liveDepth" aria-label="Engine depth" title="Depth for the next search. Higher levels take longer.">${depthOptions("Depth ")}</select>`}
     ${active?'<i class="turn"></i>':""}<div class="spacer"></div>${pending?indicator:""}${clock}`;
 }
 function drawBoard(){
@@ -344,7 +354,7 @@ function renderPanel(){
   $("movesTab").classList.toggle("active",!stats);
   if(stats){
     const info=game.positions.slice(0,cursor).reverse().find(p=>p.info)?.info;
-    const rows=[["Next search depth",game.depth],["Playing as",game.side==="w"?"Black":"White"]];
+    const rows=[["Opponent","Evergreen "+bots[game.bot].name],["Next search depth",game.depth],["Playing as",game.side==="w"?"Black":"White"]];
     if(info?.depth) rows.push(["Depth reached",info.depth],["White evaluation",Math.abs(info.eval_cp)>99000?"Mate":(info.eval_cp/100).toFixed(2)],["Nodes",(info.nodes+info.qnodes).toLocaleString()],["Search time",info.time_ms+" ms"]);
     else rows.push(["Last search",info?"Book / tablebase":"No engine move"]);
     panel.innerHTML=rows.map(([key,v])=>`<div class="stat">${key}<b>${v}</b></div>`).join("");
@@ -386,6 +396,7 @@ function render(){
   $("bottom").innerHTML=player(flipped?"b":"w");
   if($("cancelPremove")) $("cancelPremove").onclick=cancelPremove;
   if($("timeControlButton")) $("timeControlButton").onclick=()=>$("new").click();
+  $("opponent").onclick=()=>$(study?"editPosition":"new").click();
   $("liveDepth").onchange=e=>{
     game.depth=Number(e.target.value);
     saveGame();
@@ -498,7 +509,7 @@ function switchGame(next){
   const saved=read("games",[]).filter(g=>g.date!==next.date);
   if(end() || game.flag) saved.unshift(game);
   write("games",saved.slice(0,12));
-  game=next;
+  game=restoreBot(next);
   saveGame();
   cursor=end(); flipped=game.side==="b"; stats=false;
   dialog.close(); advance();
@@ -514,6 +525,12 @@ function controlLabel(c){
 }
 $("new").onclick=()=>{
   modal("New game",`
+    <fieldset class="botPicker"><legend>Opponent</legend>
+      <div class="timeGrid">${opponents.map(id=>`
+        <label><input type="radio" name="bot" value="${id}" ${id===game.bot?"checked":""}>
+          <span class="${id}">${icon(bots[id].icon)}${bots[id].name}<small>${bots[id].detail}</small></span>
+        </label>`).join("")}</div>
+    </fieldset>
     <label>Play as<select id="side"><option value="w">White</option><option value="b">Black</option><option value="random">Random</option></select></label>
     <label>Engine depth<select id="depth">${depthOptions()}</select></label>
     <fieldset id="timeControl"><legend>Time control</legend>
@@ -553,14 +570,14 @@ $("new").onclick=()=>{
         return;
       }
     }
-    const next=fresh(side,Number($("depth").value));
+    const next=fresh(side,Number($("depth").value),dialog.querySelector('[name="bot"]:checked').value);
     if(seconds) next.clock=ChessClock.create(seconds,increment);
     switchGame(next);
   };
 };
 $("games").onclick=()=>{
   const saved=read("games",[]);
-  modal("Saved games",saved.length?saved.map((g,i)=>`<button class="saved" data-game="${i}">${new Date(g.date).toLocaleDateString()} · ${Math.ceil(g.positions.length/2)} moves <b>${controlLabel(g.clock)} · ${result(g)}</b></button>`).join(""):"Start a new game to save your current one here. Your last 12 games stay on this device.");
+  modal("Saved games",saved.length?saved.map((g,i)=>`<button class="saved" data-game="${i}"><span>${bots[restoreBot(g).bot].name}<br>${new Date(g.date).toLocaleDateString()} · ${Math.ceil(g.positions.length/2)} moves</span> <b>${controlLabel(g.clock)} · ${result(g)}</b></button>`).join(""):"Start a new game to save your current one here. Your last 12 games stay on this device.");
   $("content").querySelectorAll("button").forEach(b=>b.onclick=()=>switchGame(saved[b.dataset.game]));
 };
 function applySettings(){
@@ -635,7 +652,7 @@ $("analysis").onclick=()=>{
   study=true;
   history.replaceState(null,"","#analysis");
   if(studySession) return restore(studySession);
-  game=fresh(game.side,game.depth);
+  game=fresh(game.side,game.depth,game.bot);
   cursor=0;
   setup(playSession.fen,"current");
 };
@@ -643,6 +660,8 @@ function setup(fen,preset="custom"){
   stopSearch();
   editing=true;
   tool="";
+  $("studyBot").innerHTML=opponents.map(id=>`<option value="${id}">${bots[id].name}</option>`).join("");
+  $("studyBot").value=game.bot;
   $("studyDepth").innerHTML=depthOptions();
   $("studySide").value=game.side;
   loadDraft(fen,preset);
@@ -675,7 +694,7 @@ function updateDraft(){
 function feedback(message=""){
   $("feedback").classList.toggle("invalid",!!message);
   $("feedback").textContent=message || ($("turn").value===$("studySide").value?
-    "You move first.":"Evergreen moves first.");
+    "You move first.":bots[$("studyBot").value].name+" moves first.");
 }
 function drawPalette(){
   const labels=["king","queen","rook","bishop","knight","pawn"];
@@ -723,7 +742,7 @@ $("preset").onchange=e=>{
   loadDraft(key==="current"?playSession.fen:presets[key],key);
 };
 $("turn").onchange=()=>{counters[0]="-";updateDraft()};
-$("studySide").onchange=()=>feedback();
+$("studyBot").onchange=$("studySide").onchange=()=>feedback();
 $("rights").onchange=updateDraft;
 $("fen").onfocus=e=>e.target.select();
 $("fen").onkeydown=e=>{if(e.key==="Enter") validateDraft(false)};
@@ -741,7 +760,7 @@ async function validateDraft(play){
       loadDraft(root.fen,"custom");
       return feedback("Game over — "+root.reason+". Edit the position to play.");
     }
-    game={...fresh($("studySide").value,Number($("studyDepth").value)),root};
+    game={...fresh($("studySide").value,Number($("studyDepth").value),$("studyBot").value),root};
     startLine();
   }catch(e){
     if(!signal.aborted) feedback(e.message);

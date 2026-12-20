@@ -1,12 +1,12 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-default-bot="nnue-v2">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Evergreen Chess</title>
-<link rel="stylesheet" href="/style.css?v=clocks2">
+<link rel="stylesheet" href="/style.css?v=bots2">
 <script defer src="/clock.js?v=clocks2"></script>
-<script defer src="/app.js?v=draws1"></script>
+<script defer src="/app.js?v=bots2"></script>
 </head>
 <body>
 <header><nav>
@@ -68,6 +68,7 @@
       </div>
       <label>To move<select id="turn"><option value="w">White</option><option value="b">Black</option></select></label>
       <label>Play as<select id="studySide"><option value="w">White</option><option value="b">Black</option></select></label>
+      <label>Opponent<select id="studyBot"></select></label>
       <label>Engine depth<select id="studyDepth"></select></label>
       <div id="rights">Castling
         <label><input type="checkbox" value="K" aria-label="White kingside">K</label>

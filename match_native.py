@@ -33,9 +33,13 @@ def load(path, name):
     return module.Engine(evaluation)
 
 
-def play(index, opening, candidate_color, base_path, trial_path):
-    base = native.engine if base_path is None else load(base_path, "baseline")
-    candidate = native.engine if trial_path is None else load(trial_path, "trial")
+def play(index, opening, candidate_color, base_path, trial_path, network=None):
+    if network:
+        base = native.new_engine()
+        candidate = native.new_engine(network=network)
+    else:
+        base = native.engine if base_path is None else load(base_path, "baseline")
+        candidate = native.engine if trial_path is None else load(trial_path, "trial")
     assert base and candidate and base is not candidate
     base.clear()
     candidate.clear()
@@ -60,9 +64,10 @@ def play(index, opening, candidate_color, base_path, trial_path):
     if outcome:
         score = 0 if outcome.winner is None else (1 if outcome.winner == candidate_color else -1)
     game = chess.pgn.Game.from_board(board)
+    old, new = ("Classical", "NNUE") if network else ("3b28359", "Candidate")
     game.headers.update(Event="Evergreen depth 6", Round=str(index + 1),
-                        White="Candidate" if candidate_color else "3b28359",
-                        Black="3b28359" if candidate_color else "Candidate",
+                        White=new if candidate_color else old,
+                        Black=old if candidate_color else new,
                         Result=board.result(claim_draw=True),
                         Termination=outcome.termination.name if outcome else "PLY_LIMIT")
     return index, candidate_color, score, elapsed, searches, str(game)
@@ -73,16 +78,20 @@ if __name__ == "__main__":
     paths = parser.add_mutually_exclusive_group(required=True)
     paths.add_argument("--candidate", type=Path, help="use installed baseline against this build")
     paths.add_argument("--baseline", type=Path, help="use installed candidate against this saved build")
-    parser.add_argument("--extra", action="store_true")
+    paths.add_argument("--nnue", type=Path, help="compare this model to classical with the same binary")
+    openings = parser.add_mutually_exclusive_group()
+    openings.add_argument("--extra", action="store_true")
+    openings.add_argument("--all-openings", action="store_true",
+                          help="play both sets of 12 openings, reversing colors")
     parser.add_argument("--workers", type=int, default=6)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    starts = EXTRA if args.extra else OPENINGS
+    starts = OPENINGS + EXTRA if args.all_openings else (EXTRA if args.extra else OPENINGS)
     scores = [0, 0, 0, 0]
     total = [0, 0]
     calls = [0, 0]
     with args.output.open("x", encoding="utf8") as out, ProcessPoolExecutor(args.workers) as pool:
-        games = [pool.submit(play, i, op, color, args.baseline, args.candidate)
+        games = [pool.submit(play, i, op, color, args.baseline, args.candidate, args.nnue)
                  for i, op in enumerate(starts) for color in chess.COLORS]
         for task in as_completed(games):
             i, color, score, ms, n, pgn = task.result()

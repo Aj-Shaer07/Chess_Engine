@@ -1,5 +1,8 @@
 """Adapter for the C++ search. The Python engine remains the reference."""
 import os
+from pathlib import Path
+import struct
+import zlib
 
 import chess
 
@@ -13,14 +16,35 @@ except ModuleNotFoundError as exc:
     _evergreen = None
 
 
-def new_engine(*, reference=False):
+MODEL_DIR = Path(__file__).resolve().parents[1] / "nnue"
+MODELS = {"1": MODEL_DIR / "evergreen-v1.nnue", "2": MODEL_DIR / "evergreen-v2.nnue"}
+MODEL = MODELS.get(os.getenv("EVERGREEN_NNUE"), MODELS["1"])
+
+
+def load_network(path):
+    data = Path(path).read_bytes()
+    if len(data) != 12 + 2 * (771 * 64 + 1) or data[:8] != b"EGNNUE01":
+        raise ValueError("Unexpected Evergreen NNUE format or size")
+    body = data[12:]
+    if zlib.crc32(body) != struct.unpack_from("<I", data, 8)[0]:
+        raise ValueError("Corrupt Evergreen NNUE weights")
+    return body
+
+
+def new_engine(*, reference=False, network=None, verify=False):
     """Reference mode retains the original Python-compatible search for comparison."""
+    if network is not None:
+        if reference or not _evergreen:
+            raise ValueError("NNUE requires the default native search")
+        return _evergreen.Engine(evaluation, network=load_network(network), verify=verify)
     if not _evergreen:
         return None
     return _evergreen.Engine(evaluation, improved=False) if reference else _evergreen.Engine(evaluation)
 
 
-engine = None if os.environ.get("EVERGREEN_ENGINE") == "python" else new_engine()
+nnue_enabled = os.getenv("EVERGREEN_NNUE") in MODELS and os.getenv("EVERGREEN_ENGINE") != "python"
+engine = None if os.getenv("EVERGREEN_ENGINE") == "python" else new_engine(
+    network=MODEL if nnue_enabled else None)
 
 
 def probe(pieces, white, turn, ep):

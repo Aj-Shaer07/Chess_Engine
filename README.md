@@ -16,6 +16,12 @@ Premoves are on by default in Play and Analysis. Click or drag during the engine
 
 FastAPI serves the website from `web/` without a frontend build. The [API docs](http://127.0.0.1:8127/docs) describe the legal position and engine move endpoints. Run from the repository root so the engine can find the Syzygy files.
 
+## Opponents
+
+**NNUE v2** is the default web opponent. It adds a neural correction trained on one million positions to Evergreen's handcrafted evaluation. Choose **Classical** in **New game** for the original evaluation. Click the bot name beside the board to reopen the chooser. **Analysis** has its own opponent selector. Saved games remember their bot. Older games with moves and no opponent recorded resume as Classical.
+
+Both opponents use the same C++ search. Without the extension, only the Python Classical fallback is available. The [NNUE guide](nnue/README.md) covers API selection, training, validation and match results.
+
 ## Endgame tables
 
 Evergreen checks positions with up to six pieces including kings, provided castling rights are gone. Three- and four-piece Syzygy tables ship with the app. To use larger local tables, place WDL and DTZ files in `data/syzygy/5/` and `data/syzygy/6/` and restart. Only local tables are used inside the search.

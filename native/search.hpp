@@ -1,5 +1,6 @@
 #pragma once
 #include "evaluation.hpp"
+#include "nnue.hpp"
 #include <deque>
 #include <functional>
 #include <unordered_map>
@@ -67,6 +68,22 @@ struct Search {
     const Weights &w;
     Table &table;
     Stats stats;
+    const Network *net = nullptr;
+    bool verify = false;
+    std::vector<Network::Accumulator> accumulators;
+
+    void descend(const Board &parent, const Board &child, int ply) {
+        if (!net)
+            return;
+        if (accumulators.size() <= size_t(ply + 1))
+            accumulators.resize(ply + 2);
+        auto &next = accumulators[ply + 1];
+        next = accumulators[ply];
+        net->update(next, parent, child);
+        if (verify && next != net->refresh(child))
+            throw std::logic_error("NNUE incremental update mismatch");
+    }
+
     Map tactics;
     std::function<void()> poll;
     std::function<int(const Board &)> probe;
@@ -166,7 +183,10 @@ struct Search {
         if (!check) {
             if (b.moves(false, true).empty())
                 return 0;
-            int stand = evaluate(b, w) * (b.turn ? 1 : -1);
+            int stand = evaluate(b, w);
+            if (net)
+                stand += net->correction(accumulators[ply], b);
+            stand *= b.turn ? 1 : -1;
             if (stand >= beta)
                 return stand;
             alpha = max(alpha, stand);
@@ -175,7 +195,9 @@ struct Search {
         order(b, moves);
         for (auto m : moves) {
             past.push_back(b);
-            int score = -quiet(b.play(m), -beta, -alpha, ply + 1);
+            Board child = b.play(m);
+            descend(b, child, ply);
+            int score = -quiet(child, -beta, -alpha, ply + 1);
             past.pop_back();
             if (score >= beta)
                 return score;
@@ -217,7 +239,9 @@ struct Search {
         if (!sparse && !check && depth >= 3 && ply && beta == alpha + 1 && lastReal &&
             abs(beta) < Mate - 1000 && (b.side[b.turn] & ~(b.p[Pawn] | b.p[King]))) {
             past.push_back(b);
-            int v = -negamax(b.play({}), depth - 3, -beta, -beta + 1, ply + 1, ext).value;
+            Board child = b.play({});
+            descend(b, child, ply);
+            int v = -negamax(child, depth - 3, -beta, -beta + 1, ply + 1, ext).value;
             past.pop_back();
             if (v >= beta) {
                 stats.cutoffs++;
@@ -257,6 +281,7 @@ struct Search {
                 !child.p[Queen] && advanced_pair(child, w))
                 extra = 2;
             int d = depth - 1 + extra;
+            descend(b, child, ply);
             past.push_back(b);
             auto visit = [&](int n, int a, int z) {
                 return -negamax(child, n, -z, -a, ply + 1, ext + extra).value;
@@ -314,6 +339,8 @@ struct Search {
             table.entries.clear();
             table.fifo.clear();
         }
+        if (net)
+            accumulators.push_back(net->refresh(root));
         int n = count(root.all());
         limit += n <= 6 ? 3 : n <= 10 ? 2 : n <= 16 ? 1 : 0;
         Result best{0, {}};

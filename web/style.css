@@ -32,7 +32,7 @@ main{display:grid;grid-template-columns:var(--side) clamp(320px,31vw,402px);gap:
 .player{height:56px;gap:12px;font-weight:650;font-size:17px}
 #top{padding-bottom:10px}#bottom{padding-top:10px}
 .avatar{width:42px;height:42px;background:#344940;border-radius:11px;display:grid;place-items:center;color:#c6dfcc}
-.avatar.bot{color:var(--accent);background:#493729}
+.avatar.nnue-v2{color:var(--accent);background:#493729}
 .avatar svg{width:26px;height:26px}
 .badge{font-weight:500;background:#ffffff0d;color:#c3cec7;font-size:12px;padding:4px 8px;border-radius:6px}
 #liveDepth{font-size:14px;font-weight:600;color:var(--accent);background:#302b23;border:1px solid #ffb47357;padding:6px 8px}
@@ -135,8 +135,8 @@ aside{height:475px}.scene{aspect-ratio:auto;height:94px;background-position:50% 
 #cancelPremove svg{width:16px;height:16px}
 .premoveHint{color:var(--accent);background:#ffb47312}
 
-#timeControl{border:0;margin:0;padding:0;min-width:0}
-#timeControl legend{padding:0;margin-bottom:10px}
+#timeControl,.botPicker{border:0;margin:0;padding:0;min-width:0}
+#timeControl legend,.botPicker legend{padding:0;margin-bottom:10px}
 .timeGrid{display:grid;grid-template-columns:repeat(6,1fr);gap:7px}
 .timeGrid label{grid-column:span 2;position:relative;cursor:pointer}
 .timeGrid label:nth-last-child(-n+2){grid-column:span 3}
@@ -166,4 +166,15 @@ aside{height:475px}.scene{aspect-ratio:auto;height:94px;background-position:50% 
  .player:has(#timeControlButton){gap:5px;font-size:14px}
  .player:has(#timeControlButton) .avatar,.player:has(#timeControlButton) .turn{display:none}
  #timeControlButton,#liveDepth{font-size:13px;padding:6px 4px}
+}
+
+#opponent{padding:5px 0;font:inherit;white-space:nowrap;color:inherit;background:transparent}
+#opponent:hover{color:var(--accent)}
+.avatar.classical,.botPicker input:checked+.classical{color:#a4debd;background:#253d32;border-color:#88caab}
+.botPicker span{display:grid;justify-items:center;gap:5px}
+.botPicker small{color:#c3cec6;font-size:12px;font-weight:400}
+.saved span{text-align:left;line-height:1.5}
+@media(max-width:380px){
+ .player:has(#opponent){gap:3px;font-size:13px}
+ #timeControlButton,#liveDepth{font-size:12px;padding:5px 2px}
 }
