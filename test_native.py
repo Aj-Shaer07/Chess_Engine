@@ -85,6 +85,20 @@ class NativeTests(unittest.TestCase):
 
 @unittest.skipUnless(native._evergreen, "build the native extension to run strength tests")
 class ImprovedEngineTests(unittest.TestCase):
+    def test_verified_promotion_mate_skips_only_bonus_depth(self):
+        board = chess.Board("8/P3k3/8/2R5/1P2B3/3K2b1/8/8 w - - 0 1")
+        engine = native.new_engine(network=native.MODELS["2"])
+        # The promotion alone is not enough to skip any bonus iterations.
+        move, info = native.run(board, 4, instance=engine)
+        self.assertEqual(board.san(move), "a8=Q")
+        self.assertEqual(info["depth"], 6)
+        self.assertLess(info["eval_cp"], 99000)
+
+        move, info = native.run(board, 8, instance=engine)
+        self.assertEqual(board.san(move), "a8=Q")
+        self.assertEqual(info["depth"], 8)
+        self.assertEqual(info["eval_cp"], 100000 - 11)
+
     def test_keep_rook_against_opposite_bishop_fortress(self):
         board = chess.Board("8/8/1p6/p5k1/P2p1bpp/1P1B4/2P3P1/4rR1K b - - 4 60")
         engine = native.new_engine()

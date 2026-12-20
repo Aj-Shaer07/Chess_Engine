@@ -332,6 +332,48 @@ struct Search {
                     {depth, adjust(best.value, ply), bound(best.value, original, beta), best.move});
         return best;
     }
+    // A mate score may come from a reduced line. Replay the winning strategy
+    // with every legal defense, using hash moves as hints, never as proof.
+    bool verifyMate(const Board &b, int ply, int distance, int &budget) {
+        if (budget <= 0)
+            return false;
+        --budget;
+        stats.nodes++;
+        tick();
+        stats.max_ply = max(stats.max_ply, ply);
+        auto moves = b.moves();
+        bool defending = ply % 2;
+        if (moves.empty())
+            return defending && b.check();
+        if (ply >= distance || draw(b, ply))
+            return false;
+
+        Move hint;
+        if (!defending) {
+            auto it = table.entries.find(key(b));
+            if (it != table.entries.end()) {
+                hint = it->second.move;
+                auto pos = std::find(moves.begin(), moves.end(), hint);
+                if (pos != moves.end())
+                    std::iter_swap(moves.begin(), pos);
+            }
+        }
+        for (Move m : moves) {
+            if (!budget)
+                return false;
+            Board child = b.play(m);
+            // Quiescence may have found a finish beyond the stored line.
+            if (!defending && !(m == hint) && !child.check())
+                continue;
+            past.push_back(b);
+            bool won = verifyMate(child, ply + 1, distance, budget);
+            past.pop_back();
+            if (won != defending)
+                return won;
+        }
+        return defending;
+    }
+
     Result run(const Board &root, int limit, int &reached) {
         // Reuse bounds across iterations, never across unrelated searches.
         // Old cutoffs and hash moves otherwise change which lines get reduced.
@@ -342,6 +384,7 @@ struct Search {
         if (net)
             accumulators.push_back(net->refresh(root));
         int n = count(root.all());
+        const int requested = limit;
         limit += n <= 6 ? 3 : n <= 10 ? 2 : n <= 16 ? 1 : 0;
         Result best{0, {}};
         for (int d = 1; d <= limit; d++) {
@@ -355,6 +398,16 @@ struct Search {
             reached = d;
             if (abs(v.value) >= Mate - d)
                 break;
+            // Skip only bonus endgame iterations after the requested depth.
+            if (w.improved && d >= requested && d < limit && best.move &&
+                v.value >= Mate - 31) {
+                int budget = 50000;
+                past.push_back(root);
+                bool proven = verifyMate(root.play(best.move), 1, Mate - v.value, budget);
+                past.pop_back();
+                if (proven)
+                    break;
+            }
         }
         // A drawn root intentionally has no move. Never invent a reply.
         if (!root.turn)
