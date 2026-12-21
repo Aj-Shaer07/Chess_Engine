@@ -28,6 +28,12 @@ Select **Bot vs bot** beside **New game** to watch NNUE v2 play Classical. Choos
 
 Keep the game tab open during the match. Each clock includes the round trip to the server. The brief display delay between moves counts against neither clock. **Pause** cancels the current search and freezes the clock. **Resume** starts that search again. **Rematch** swaps colors and keeps each bot's settings. Use **Games** to revisit previous matches.
 
+## NNUE endgame search
+
+The NNUE search uses mate-distance bounds in the main and tactical searches. With six or fewer pieces the neural correction is always zero, so a normal search skips accumulator updates. Local tablebase results can be reused within a search. Mate distances are calculated separately.
+
+In positions with at most ten pieces and at least one rook or queen, the engine checks the cost of further bonus iterations after completing both the selected depth and at least depth 8. It skips further whole-tree bonuses for a tablebase-scale or mating score after 250,000 main nodes, or an advantage of at least 700 centipawns after a million main nodes. Both score thresholds apply to either color. Forcing lines can still extend beyond that depth. Close endings retain their bonus iterations. This is a search heuristic, so the chosen move and reported mate length can change.
+
 ## Endgame tables
 
 Evergreen checks positions with up to six pieces including kings, provided castling rights are gone. Three- and four-piece Syzygy tables ship with the app. To use larger local tables, place WDL and DTZ files in `data/syzygy/5/` and `data/syzygy/6/` and restart. Only local tables are used inside the search.

@@ -70,6 +70,7 @@ struct Search {
     Stats stats;
     const Network *net = nullptr;
     bool verify = false;
+    bool neuralSearch = false;
     std::vector<Network::Accumulator> accumulators;
 
     void descend(const Board &parent, const Board &child, int ply) {
@@ -85,6 +86,7 @@ struct Search {
     }
 
     Map tactics;
+    std::unordered_map<Key, int, Hash> wdl;
     std::function<void()> poll;
     std::function<int(const Board &)> probe;
     std::vector<Board> past;
@@ -110,7 +112,19 @@ struct Search {
     int tableScore(const Board &b, int ply) {
         if (b.check() && b.moves(false, true).empty())
             return -Mate + ply;
-        return b.rights ? Infinity : probe(b);
+        if (b.rights)
+            return Infinity;
+        if (!neuralSearch)
+            return probe(b);
+        // Only zeroing moves are probed. WDL is independent of ply, while
+        // checkmate above must keep its distance from the current root.
+        Key k = key(b);
+        if (auto it = wdl.find(k); it != wdl.end())
+            return it->second;
+        int value = probe(b);
+        if (value != Infinity && wdl.size() < 65536)
+            wdl.emplace(k, value);
+        return value;
     }
     int priority(const Board &b, Move m, int ply) {
         if (m.promo)
@@ -148,10 +162,20 @@ struct Search {
         if (((stats.nodes + stats.qnodes) & 1023) == 0)
             poll();
     }
+    // Mate scores include distance from the root. The side to move can
+    // already be mated, but cannot deliver mate without making a move.
+    // Never clip the root: it must still return an actual move.
+    static bool mateWindow(int &alpha, int &beta, int ply) {
+        alpha = max(alpha, -Mate + ply);
+        beta = min(beta, Mate - ply - 1);
+        return alpha >= beta;
+    }
     int quiet(const Board &b, int alpha, int beta, int ply) {
         stats.qnodes++;
         tick();
         stats.max_qply = max(stats.max_qply, ply);
+        if (neuralSearch && ply && mateWindow(alpha, beta, ply))
+            return alpha;
         if (b.clock || !ply)
             return tactical(b, alpha, beta, ply);
         Key k = key(b, true, ply);
@@ -212,6 +236,8 @@ struct Search {
         stats.max_ply = max(stats.max_ply, ply);
         if (depth <= 0)
             return {quiet(b, alpha, beta, ply), {}};
+        if (neuralSearch && ply && mateWindow(alpha, beta, ply))
+            return {alpha, {}};
         bool check = b.check();
         if (draw(b, ply))
             return {check && b.moves(false, true).empty() ? -Mate + ply : 0, {}};
@@ -381,9 +407,14 @@ struct Search {
             table.entries.clear();
             table.fifo.clear();
         }
+        const int n = count(root.all());
+        neuralSearch = w.improved && net;
+        // A move cannot increase the piece count. The neural correction
+        // is zero throughout this tree, even if a pawn promotes.
+        if (n <= 6 && !verify)
+            net = nullptr;
         if (net)
             accumulators.push_back(net->refresh(root));
-        int n = count(root.all());
         const int requested = limit;
         limit += n <= 6 ? 3 : n <= 10 ? 2 : n <= 16 ? 1 : 0;
         Result best{0, {}};
@@ -397,6 +428,13 @@ struct Search {
                 best.move = v.move;
             reached = d;
             if (abs(v.value) >= Mate - d)
+                break;
+            // Keep the selected depth and forcing extensions. Avoid stacking
+            // whole-tree bonus iterations in costly, decisive heavy endings.
+            if (neuralSearch && n <= 10 && d >= max(requested, 8) &&
+                (root.p[Queen] | root.p[Rook]) &&
+                ((abs(v.value) >= 20000 && stats.nodes >= 250000) ||
+                 (abs(v.value) >= 700 && stats.nodes >= 1000000)))
                 break;
             // Skip only bonus endgame iterations after the requested depth.
             if (w.improved && d >= requested && d < limit && best.move &&

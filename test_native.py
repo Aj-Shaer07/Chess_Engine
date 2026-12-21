@@ -85,6 +85,46 @@ class NativeTests(unittest.TestCase):
 
 @unittest.skipUnless(native._evergreen, "build the native extension to run strength tests")
 class ImprovedEngineTests(unittest.TestCase):
+    def test_v2_heavy_ending_depth_eight(self):
+        # Reproduce the offline tournament from the last irreversible move.
+        board = chess.Board("7Q/8/5P1K/8/2k5/7R/4r3/8 w - - 1 100")
+        for san in ("f7", "Re6+", "Kg5"):
+            board.push_san(san)
+        self.assertEqual(board.fen(), "7Q/5P2/4r3/6K1/2k5/7R/8/8 b - - 2 101")
+        engine = native.new_engine(network=native.MODELS["2"])
+        # A stale binary used to search 11 plies and take over 20 minutes.
+        # Bound the test by search work rather than by the speed of this CPU.
+        polls = 0
+
+        def guard():
+            nonlocal polls
+            polls += 1
+            self.assertLess(polls, 12000, "Exceeded the regression search budget")
+
+        reply = engine.search(board, 8, guard, native.probe, 4)
+        self.assertEqual(reply["depth"], 8)
+        self.assertEqual(reply["uci"], "e6e2")
+        self.assertGreaterEqual(reply["eval_cp"], 20000)
+
+    def test_v2_keeps_pawn_depth_and_mate_distance(self):
+        engine = native.new_engine(network=native.MODELS["2"])
+        pawn = chess.Board("8/7p/1p4p1/2k5/8/2K3P1/P6P/8 w - - 0 1")
+        _, info = native.run(pawn, 6, instance=engine)
+        self.assertEqual(info["depth"], 8)
+        # The defending side is already in check. Mate distance must count
+        # the evasion as well as the mating move.
+        board = chess.Board("5Q2/8/4Q1K1/8/4k3/7R/8/8 b - - 2 106")
+        for b in (board, board.mirror()):
+            move, info = native.run(b, 8, instance=engine)
+            self.assertIn(move, b.legal_moves)
+            self.assertEqual(abs(info["eval_cp"]), 99998)
+            self.assertEqual(info["depth"], 2)
+        # Without the rook the defender can escape via d3 and last six plies.
+        board.remove_piece_at(chess.H3)
+        move, info = native.run(board, 8, instance=engine)
+        self.assertEqual(board.san(move), "Kd3")
+        self.assertEqual(info["eval_cp"], 99994)
+
     def test_verified_promotion_mate_skips_only_bonus_depth(self):
         board = chess.Board("8/P3k3/8/2R5/1P2B3/3K2b1/8/8 w - - 0 1")
         engine = native.new_engine(network=native.MODELS["2"])
