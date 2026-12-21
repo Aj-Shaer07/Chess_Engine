@@ -74,7 +74,7 @@ const end=()=>game.positions.length;
 const latest=()=>game.positions.at(-1) || game.root;
 const finished=()=>game.flag || game.resigned || (latest() && latest().result!=="*");
 const turnAt=i=>(game.positions[i-1] || game.root)?.fen.split(" ")[1] || "w";
-const humanTurn=()=>game.side===turnAt(end());
+const humanTurn=()=>!game.match && game.side===turnAt(end());
 const start="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const position=()=>game.positions[cursor-1] || game.root || {fen:start,legal:initial};
 // A new game is playable even while the service is waking up.
@@ -84,7 +84,7 @@ let preview=null;
 const visiblePreview=()=>cursor===end()?preview:null;
 // A premove belongs only to the pending engine turn. Never persist it.
 let queued=null, options=[], choosingPremove=false;
-const canQueue=()=>busy && !humanTurn() && prefs.premoves!==false && options.length>0;
+const canQueue=()=>!game.match && busy && !humanTurn() && prefs.premoves!==false && options.length>0;
 function availableMoves(){
   if(editing || finished() || cursor!==end()) return [];
   if(canQueue()) return options;
@@ -149,8 +149,9 @@ function tone(capture=latest()?.san.includes("x")){
 }
 document.addEventListener("pointerdown",()=>{if(prefs.sound && window.AudioContext) audio??=new AudioContext()});
 async function post(path,moves,signal,fen=game.root?.fen,includePremoves=false){
+  const {bot,depth}=game.match?.[turnAt(end())] || game;
   const response=await fetch("/api/"+path,{method:"POST",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({fen,moves,bot:game.bot,depth:game.depth,include_premoves:includePremoves}),signal});
+    body:JSON.stringify({fen,moves,bot,depth,include_premoves:includePremoves}),signal});
   if(!response.ok) throw Error(response.status===400?"Invalid position. Check the kings, pawns and side to move.":"Position unavailable");
   return response.json();
 }
@@ -191,13 +192,14 @@ function updateClocks(){
 setInterval(()=>{if(game.clock?.active) updateClocks()},100);
 
 async function advance(move){
+  if(game.paused){stopSearch();render();return}
+  request?.abort();
   let playedAt=Date.now();
   if(game.clock && !finished()){
     ChessClock.start(game.clock,turnAt(end()),playedAt);
     if(flagIfExpired(playedAt)) return;
     if(!move) saveGame();
   }
-  request?.abort();
   request=new AbortController();
   const {signal}=request;
   clearInput();
@@ -214,7 +216,8 @@ async function advance(move){
       search=post("engine-move",moves,signal).then(reply=>({reply}),failure=>({failure}));
     }
     // An engine-first setup or a resumed game has no pending options.
-    if(!signal.aborted && !humanTurn() && !finished()){
+    if(game.match && !finished()) startSearch();
+    else if(!signal.aborted && !humanTurn() && !finished()){
       startSearch();
       const pending=await post("position",moves,signal,game.root?.fen,true);
       if(signal.aborted) return;
@@ -260,7 +263,7 @@ async function advance(move){
         if(flagIfExpired(playedAt)) return;
         ChessClock.complete(game.clock,playedAt);
         result.times={w:game.clock.w,b:game.clock.b};
-        if(result.result==="*") ChessClock.start(game.clock,result.fen.split(" ")[1],playedAt);
+        if(!game.match && result.result==="*") ChessClock.start(game.clock,result.fen.split(" ")[1],playedAt);
       }
       const follow=cursor===end();
       game.positions.push({...result,move});
@@ -270,7 +273,19 @@ async function advance(move){
       move=engine && follow && result.legal.includes(queued)?queued:null;
       clearInput();
       if(engine) tone();
-      if(!move && !humanTurn() && !finished()) render();
+      if(game.match && !finished()){
+        // Give spectators time to see book moves without charging either bot.
+        render();
+        await new Promise(resolve=>setTimeout(resolve,350));
+        if(signal.aborted) return;
+        if(game.clock){
+          ChessClock.start(game.clock,turnAt(end()),Date.now());
+          saveGame();
+          updateClocks();
+          if(signal.aborted) return;
+        }
+        startSearch();
+      }else if(!move && !humanTurn() && !finished()) render();
     }
   }catch(e){
     if(!signal.aborted){
@@ -291,6 +306,7 @@ function result(g){
   const last=g.positions.at(-1) || g.root;
   if(g.flag){
     if(last?.draw_on_timeout) return "Draw on time";
+    if(g.match) return bots[g.match[g.flag==="w"?"b":"w"].bot].name+" won on time";
     return g.flag===g.side?"You lost on time":"You won on time";
   }
   if(!last || last.result==="*") return "In progress";
@@ -299,11 +315,12 @@ function result(g){
     if(last.reason==="fifty moves") return "Draw by 50-move rule";
     return "Draw";
   }
+  if(g.match) return bots[g.match[last.result==="1-0"?"w":"b"].bot].name+" won";
   return (last.result==="1-0")===(g.side==="w")?"You won":"Engine won";
 }
-function depthOptions(prefix=""){
+function depthOptions(prefix="",depth=game.depth){
   return [1,2,3,4,5,6,7,8].map(n=>
-    `<option value="${n}" ${n===game.depth?"selected":""}>${prefix}${n}</option>`
+    `<option value="${n}" ${n===depth?"selected":""}>${prefix}${n}</option>`
   ).join("");
 }
 function player(side){
@@ -313,9 +330,17 @@ function player(side){
   const indicator=queued
     ? `<button id="cancelPremove" title="Cancel premove" aria-label="Cancel premove">Queued ${queued} ${icon("close")}</button>`
     : '<span class="premoveHint">Premove</span>';
-  const display=game.clock
-    ? `<span class="clock timed" id="clock-${side}" role="timer" aria-label="${side==="w"?"White":"Black"} clock" title="${controlLabel(game.clock)}"></span>`
+  const entrant=game.match?.[side];
+  const control=entrant?matchControl(entrant):game.clock;
+  const display=control
+    ? `<span class="clock timed" id="clock-${side}" role="timer" aria-label="${side==="w"?"White":"Black"} clock" title="${controlLabel(control)}"></span>`
     : pending?"":`<span class="clock" title="Unlimited time">${icon("infinity")}</span>`;
+  if(entrant){
+    const rival=bots[entrant.bot];
+    return `<span class="avatar ${entrant.bot}">${icon(rival.icon)}</span>
+      ${rival.name} <span class="badge">${side==="w"?"White":"Black"} &middot; Depth ${entrant.depth}</span>
+      ${active && !game.paused?'<i class="turn"></i>':""}<div class="spacer"></div>${display}`;
+  }
   const clock=!you && !study
     ? `<button id="timeControlButton" title="Choose time control for a new game" aria-label="Time control">${game.clock?display:"Time control"} ▾</button>`
     : display;
@@ -354,7 +379,12 @@ function renderPanel(){
   $("movesTab").classList.toggle("active",!stats);
   if(stats){
     const info=game.positions.slice(0,cursor).reverse().find(p=>p.info)?.info;
-    const rows=[["Opponent","Evergreen "+bots[game.bot].name],["Next search depth",game.depth],["Playing as",game.side==="w"?"Black":"White"]];
+    const rows=game.match?["w","b"].map(side=>{
+      const entry=game.match[side];
+      return [(side==="w"?"White":"Black")+" / "+bots[entry.bot].name,
+        "D"+entry.depth+" / "+controlLabel(matchControl(entry))];
+    }):[["Opponent","Evergreen "+bots[game.bot].name],["Next search depth",game.depth],["Playing as",game.side==="w"?"Black":"White"]];
+    if(game.match && cursor) rows.push(["Last move",bots[game.match[turnAt(cursor-1)].bot].name]);
     if(info?.depth) rows.push(["Depth reached",info.depth],["White evaluation",Math.abs(info.eval_cp)>99000?"Mate":(info.eval_cp/100).toFixed(2)],["Nodes",(info.nodes+info.qnodes).toLocaleString()],["Search time",info.time_ms+" ms"]);
     else rows.push(["Last search",info?"Book / tablebase":"No engine move"]);
     panel.innerHTML=rows.map(([key,v])=>`<div class="stat">${key}<b>${v}</b></div>`).join("");
@@ -387,8 +417,14 @@ function render(){
   $("editor").hidden=!editing;
   $("matchPanel").hidden=editing;
   $("studyActions").hidden=!study;
-  $("new").hidden=$("resign").hidden=study;
-  $("mode").textContent=study?"ANALYSIS":"PLAY VS ENGINE";
+  $("gameActions").hidden=study;
+  $("botMatch").hidden=opponents.length<2;
+  $("undo").hidden=!!game.match;
+  $("resign").hidden=study || !!game.match;
+  $("pauseMatch").hidden=$("rematch").hidden=!game.match;
+  $("pauseMatch").disabled=!!finished() || error;
+  $("pauseMatch").textContent=game.paused?"Resume":"Pause";
+  $("mode").textContent=study?"ANALYSIS":game.match?"BOT VS BOT":"PLAY VS ENGINE";
   $("sound").innerHTML=icon(prefs.sound?"sound":"mute");
   $("sound").setAttribute("aria-pressed",prefs.sound);
   if(editing){drawPalette();drawBoard();return}
@@ -396,13 +432,14 @@ function render(){
   $("bottom").innerHTML=player(flipped?"b":"w");
   if($("cancelPremove")) $("cancelPremove").onclick=cancelPremove;
   if($("timeControlButton")) $("timeControlButton").onclick=()=>$("new").click();
-  $("opponent").onclick=()=>$(study?"editPosition":"new").click();
-  $("liveDepth").onchange=e=>{
+  if($("opponent")) $("opponent").onclick=()=>$(study?"editPosition":"new").click();
+  if($("liveDepth")) $("liveDepth").onchange=e=>{
     game.depth=Number(e.target.value);
     saveGame();
     renderPanel();
   };
   $("status").textContent=cursor!==end()?"Reviewing":error?"Offline":finished()?result(game):
+    game.paused?"Paused":game.match?bots[game.match[turnAt(end())].bot].name+" to move":
     visiblePreview() || !humanTurn()?"Thinking…":latest()?.check?"In check":"Your move";
   $("first").disabled=$("previous").disabled=!cursor;
   $("next").disabled=$("last").disabled=cursor===end();
@@ -523,6 +560,98 @@ function controlLabel(c){
   if(!c) return "Unlimited";
   return ChessClock.format(c.base)+(c.increment?" + "+c.increment/1000+"s":"");
 }
+function customFields(prefix=""){
+  return `<div class="customTime" id="${prefix}customTime" hidden>
+      <label>Minutes<input id="${prefix}minutes" type="number" min="0" max="1440" required></label>
+      <label>Seconds<input id="${prefix}seconds" type="number" min="0" max="59" required></label>
+      <label>Increment (s)<input id="${prefix}increment" type="number" min="0" max="600" required></label>
+    </div>`;
+}
+function readCustom(prefix=""){
+  const [min,sec,inc]=["minutes","seconds","increment"].map(id=>$(prefix+id));
+  min.setCustomValidity("");
+  for(const field of [min,sec,inc]) if(!field.reportValidity()) return;
+  const seconds=min.valueAsNumber*60+sec.valueAsNumber;
+  if(!seconds){
+    min.setCustomValidity("Choose at least one second of starting time.");
+    min.reportValidity();
+    return;
+  }
+  return {seconds,increment:inc.valueAsNumber};
+}
+function matchControl(entry){
+  return entry.seconds?{base:entry.seconds*1000,increment:entry.increment*1000}:null;
+}
+function startMatch(w,b){
+  const next=fresh();
+  next.match={w,b};
+  next.clock=ChessClock.match(next.match);
+  switchGame(next);
+}
+$("pauseMatch").onclick=()=>{
+  if(!game.match || finished()) return;
+  if(game.paused){
+    game.paused=false;
+    cursor=end();
+    saveGame();
+    advance();
+  }else{
+    pauseGame();
+    if(finished()) return;
+    stopSearch();
+    game.paused=true;
+    saveGame();
+    render();
+  }
+};
+$("rematch").onclick=()=>startMatch(game.match.b,game.match.w);
+$("botMatch").onclick=()=>{
+  const previous=Object.values(game.match || {});
+  const entries=opponents.map(bot=>previous.find(e=>e.bot===bot) ||
+    {bot,depth:game.depth,seconds:0,increment:0});
+  modal("Bot vs bot",`
+    <label>White<select id="whiteBot">${entries.map(({bot})=>
+      `<option value="${bot}">${bots[bot].name}</option>`).join("")}</select></label>
+    ${entries.map(({bot,depth})=>`
+      <fieldset class="matchEntry">
+        <legend><span class="avatar ${bot}">${icon(bots[bot].icon)}</span>${bots[bot].name}
+          <span class="badge" id="${bot}Color"></span></legend>
+        <div class="matchSettings">
+          <label>Depth<select id="${bot}Depth">${depthOptions("",depth)}</select></label>
+          <label>Time control<select id="${bot}Time">${controls.map(([label],i)=>
+            `<option value="${i}">${label}</option>`).join("")}</select></label>
+        </div>
+        ${customFields(bot)}
+      </fieldset>`).join("")}
+    <div class="timeNote">Both bots search at full depth. A bot can lose on time.</div>
+    <button class="primary" id="startMatch">Start match</button>`);
+  const white=$("whiteBot");
+  white.value=game.match?.w.bot || defaultBot;
+  white.onchange=()=>{
+    for(const {bot} of entries) $(bot+"Color").textContent=white.value===bot?"White":"Black";
+  };
+  white.onchange();
+  for(const {bot,seconds,increment} of entries){
+    const select=$(bot+"Time");
+    const preset=controls.findIndex(([,s,i])=>s===seconds && i===increment);
+    select.selectedIndex=preset<0?controls.length-1:preset;
+    $(bot+"minutes").value=Math.floor((seconds || 300)/60);
+    $(bot+"seconds").value=seconds%60;
+    $(bot+"increment").value=increment;
+    select.onchange=()=>{$(bot+"customTime").hidden=controls[select.selectedIndex][1]!==undefined};
+    select.onchange();
+  }
+  $("startMatch").onclick=()=>{
+    const sides={};
+    for(const {bot} of entries){
+      const [,seconds,increment]=controls[$(bot+"Time").selectedIndex];
+      const time=seconds===undefined?readCustom(bot):{seconds,increment};
+      if(!time) return;
+      sides[white.value===bot?"w":"b"]={bot,depth:Number($(bot+"Depth").value),...time};
+    }
+    startMatch(sides.w,sides.b);
+  };
+};
 $("new").onclick=()=>{
   modal("New game",`
     <fieldset class="botPicker"><legend>Opponent</legend>
@@ -536,16 +665,12 @@ $("new").onclick=()=>{
     <fieldset id="timeControl"><legend>Time control</legend>
       <div class="timeGrid">${controls.map(([label],i)=>`<label><input type="radio" name="time" value="${i}"><span>${label}</span></label>`).join("")}</div>
     </fieldset>
-    <div id="customTime" hidden>
-      <label>Minutes<input id="minutes" type="number" min="0" max="1440" required></label>
-      <label>Seconds<input id="seconds" type="number" min="0" max="59" required></label>
-      <label>Increment (s)<input id="increment" type="number" min="0" max="600" required></label>
-    </div>
+    ${customFields()}
     <div class="timeNote">Both clocks use the same time control. The engine plays at full depth and can run out of time.</div>
     <button class="primary" id="start">Start game</button>`);
   $("side").value=game.side;
   const choices=[...$("timeControl").querySelectorAll("input")];
-  const base=game.clock?game.clock.base/1000:0, bonus=game.clock?game.clock.increment/1000:0;
+  const base=(game.clock?.base || 0)/1000, bonus=(game.clock?.increment || 0)/1000;
   const current=controls.findIndex(([,s,i])=>s===base && i===bonus);
   const custom=choices.at(-1);
   (choices[current] || custom).checked=true;
@@ -561,14 +686,9 @@ $("new").onclick=()=>{
     if(side==="random") side=Math.random()<.5?"b":"w";
     let [,seconds,increment]=controls[choices.findIndex(el=>el.checked)];
     if(custom.checked){
-      for(const id of ["minutes","seconds","increment"]) if(!$(id).reportValidity()) return;
-      seconds=$("minutes").valueAsNumber*60+$("seconds").valueAsNumber;
-      increment=$("increment").valueAsNumber;
-      if(!seconds){
-        $("minutes").setCustomValidity("Choose at least one second of starting time.");
-        $("minutes").reportValidity();
-        return;
-      }
+      const time=readCustom();
+      if(!time) return;
+      ({seconds,increment}=time);
     }
     const next=fresh(side,Number($("depth").value),dialog.querySelector('[name="bot"]:checked').value);
     if(seconds) next.clock=ChessClock.create(seconds,increment);
@@ -577,7 +697,7 @@ $("new").onclick=()=>{
 };
 $("games").onclick=()=>{
   const saved=read("games",[]);
-  modal("Saved games",saved.length?saved.map((g,i)=>`<button class="saved" data-game="${i}"><span>${bots[restoreBot(g).bot].name}<br>${new Date(g.date).toLocaleDateString()} · ${Math.ceil(g.positions.length/2)} moves</span> <b>${controlLabel(g.clock)} · ${result(g)}</b></button>`).join(""):"Start a new game to save your current one here. Your last 12 games stay on this device.");
+  modal("Saved games",saved.length?saved.map((g,i)=>`<button class="saved" data-game="${i}"><span>${g.match?"Bot vs bot":bots[restoreBot(g).bot].name}<br>${new Date(g.date).toLocaleDateString()} · ${Math.ceil(g.positions.length/2)} moves</span> <b>${g.match?"":controlLabel(g.clock)+" &middot; "}${result(g)}</b></button>`).join(""):"Start a new game to save your current one here. Your last 12 games stay on this device.");
   $("content").querySelectorAll("button").forEach(b=>b.onclick=()=>switchGame(saved[b.dataset.game]));
 };
 function applySettings(){
@@ -749,7 +869,6 @@ $("fen").onkeydown=e=>{if(e.key==="Enter") validateDraft(false)};
 async function validateDraft(play){
   const fen=$("fen").value.trim();
   if(!fen) return feedback("Enter a FEN or place pieces on the board.");
-  request?.abort();
   request=new AbortController();
   const {signal}=request;
   try{

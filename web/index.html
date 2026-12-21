@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Evergreen Chess</title>
-<link rel="stylesheet" href="/style.css?v=bots2">
-<script defer src="/clock.js?v=clocks2"></script>
-<script defer src="/app.js?v=bots2"></script>
+<link rel="stylesheet" href="/style.css?v=matches1">
+<script defer src="/clock.js?v=matches1"></script>
+<script defer src="/app.js?v=matches1"></script>
 </head>
 <body>
 <header><nav>
@@ -38,11 +38,16 @@
       <button id="last" title="Latest position" aria-label="Latest position" data-icon="last"></button>
     </div>
     <div class="actions">
+      <button id="pauseMatch" hidden>Pause</button>
       <button id="undo" data-icon="undo">Undo</button>
       <button id="flip" data-icon="flip">Flip</button>
+      <button id="rematch" hidden>Rematch</button>
       <button id="resign" data-icon="flag">Resign</button>
     </div>
-    <button id="new" class="primary" data-icon="plus">New game</button>
+    <div id="gameActions">
+      <button id="new" class="primary" data-icon="plus">New game</button>
+      <button id="botMatch" data-icon="bot">Bot vs bot</button>
+    </div>
     <div id="studyActions" hidden>
       <button id="editPosition">Edit position</button>
       <button id="restartLine">Restart</button>

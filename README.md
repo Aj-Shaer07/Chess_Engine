@@ -22,6 +22,12 @@ FastAPI serves the website from `web/` without a frontend build. The [API docs](
 
 Both opponents use the same C++ search. Without the extension, only the Python Classical fallback is available. The [NNUE guide](nnue/README.md) covers API selection, training, validation and match results.
 
+## Bot vs bot
+
+Select **Bot vs bot** beside **New game** to watch NNUE v2 play Classical. Choose White, then set each bot's depth (1 to 8) and time control independently. Custom clocks accept minutes, seconds and an increment in seconds per move. Either bot can play without a clock.
+
+Keep the game tab open during the match. Each clock includes the round trip to the server. The brief display delay between moves counts against neither clock. **Pause** cancels the current search and freezes the clock. **Resume** starts that search again. **Rematch** swaps colors and keeps each bot's settings. Use **Games** to revisit previous matches.
+
 ## Endgame tables
 
 Evergreen checks positions with up to six pieces including kings, provided castling rights are gone. Three- and four-piece Syzygy tables ship with the app. To use larger local tables, place WDL and DTZ files in `data/syzygy/5/` and `data/syzygy/6/` and restart. Only local tables are used inside the search.

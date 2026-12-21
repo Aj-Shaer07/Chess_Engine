@@ -43,3 +43,24 @@ test("display rounds up until time expires",()=>{
     assert.equal(clock.format(ms),value);
   }
 });
+
+test("a bot match credits each side's own increment",()=>{
+  const c=clock.match({w:{seconds:180,increment:2},b:{seconds:60,increment:1}});
+  clock.start(c,"w",1000);
+  clock.complete(c,4500);
+  clock.start(c,"b",5000);
+  clock.complete(c,7500);
+  assert.deepEqual([c.w,c.b],[178500,58500]);
+});
+
+test("unlimited sides never run or flag",()=>{
+  const free={seconds:0,increment:0};
+  assert.equal(clock.match({w:free,b:free}),null);
+  const c=clock.match({w:free,b:{seconds:1,increment:5}});
+  clock.start(c,"w",0);
+  assert.equal(c.active,null);
+  assert.equal(clock.complete(c,5000),true);
+  clock.start(c,"b",5000);
+  assert.equal(clock.complete(c,6100),false);
+  assert.deepEqual([c.w,c.b],[null,0]);
+});

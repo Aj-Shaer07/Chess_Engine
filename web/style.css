@@ -60,7 +60,7 @@ h1{text-shadow:0 1px 8px #13252180;max-width:250px}
 .actions button{font-size:14px;padding:9px;gap:7px}
 .primary,.primary:hover:enabled{background:var(--accent);color:#282016;font-size:17px;padding:14px;font-weight:700}
 .primary:hover:enabled{background:#ffca94}
-#new{margin:0 20px 20px}
+#gameActions{margin:0 20px 20px}
 .row{display:grid;grid-template-columns:18% 41% 41%;align-items:center;padding:3px 16px}
 .row:nth-child(even),.saved{background:#ffffff05}
 .row span,.stat{color:var(--muted)}
@@ -83,7 +83,7 @@ input{accent-color:var(--accent);width:19px;height:19px}
  .brand{margin-right:16px}
  .actions,.controls{margin:0 10px}
  .actions button{padding:8px 5px;font-size:13px}
- #new{margin:0 12px 12px}
+ #gameActions{margin:0 12px 12px}
 }
 @media(max-width:729px){
 nav{height:61px;padding:0 3%;gap:1px}.brand{font-size:23px;margin-right:8px;gap:4px}.brand svg{width:26px}
@@ -144,9 +144,9 @@ aside{height:475px}.scene{aspect-ratio:auto;height:94px;background-position:50% 
 .timeGrid span{width:100%;padding:10px 0;text-align:center;background:#111916;border:1px solid var(--line);border-radius:8px;font-weight:600}
 .timeGrid input:checked+span{color:var(--accent);background:#ffb47314;border-color:var(--accent)}
 .timeGrid input:focus-visible+span{outline:2px solid var(--text);outline-offset:2px}
-#customTime{display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:8px}
-#customTime label{display:grid;gap:6px;font-size:13px;min-width:0}
-#customTime input{width:100%;min-width:0;height:40px;background:#101815;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px;font:inherit;font-size:16px}
+.customTime{display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:8px}
+.customTime label{display:grid;gap:6px;font-size:13px;min-width:0}
+.customTime input{width:100%;min-width:0;height:40px;background:#101815;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px;font:inherit;font-size:16px}
 .timeNote{color:var(--muted);font-size:13px;line-height:1.5}
 .clock.timed{font-size:20px;font-weight:650;font-variant-numeric:tabular-nums;min-width:4.3em;text-align:center;padding:5px 9px;flex:none}
 .timed.running{background:#c6dfcc;color:#14231b}
@@ -177,4 +177,23 @@ aside{height:475px}.scene{aspect-ratio:auto;height:94px;background-position:50% 
 @media(max-width:380px){
  .player:has(#opponent){gap:3px;font-size:13px}
  #timeControlButton,#liveDepth{font-size:12px;padding:5px 2px}
+}
+
+#gameActions{display:flex;gap:8px}
+#gameActions button{flex:1;white-space:nowrap;padding:13px 4px;font-size:15px;gap:6px}
+#botMatch{border:1px solid #ffb47360;color:var(--accent);background:#ffb4730c}
+#botMatch:hover{background:#ffb4731c}
+.matchEntry{border:1px solid #405048;border-radius:12px;margin:0;min-width:0;padding:10px 14px 14px}
+.matchEntry legend{padding:0 6px;display:flex;align-items:center;gap:9px;font-weight:650}
+.matchEntry .avatar{width:32px;height:32px;border-radius:8px}
+.matchEntry svg{width:21px;height:21px}
+.matchSettings{display:grid;grid-template-columns:1fr 1.6fr;gap:12px}
+.matchSettings label{display:grid;gap:6px;color:var(--muted);font-size:13px;min-width:0}
+.matchSettings select{width:100%;font-size:15px;padding:9px}
+.matchEntry .customTime{margin-top:12px}
+@media(max-width:380px),(min-width:730px) and (max-width:900px){
+ #gameActions button{font-size:14px}
+ #gameActions svg{display:none}
+ .matchEntry{padding:8px}
+ .player:has(.badge):has(.clock){gap:5px}
 }
