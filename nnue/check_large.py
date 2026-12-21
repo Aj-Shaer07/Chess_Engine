@@ -27,12 +27,19 @@ def check(args):
         seen.update(keys)
     print(len(train), "unique training positions,", len(valid), "unique validation positions")
 
-    def measure(pairs):
+    def measure(pairs, split=False):
         errors = []
+        close, sparse = [], []
         for board, target in pairs:
             scores = [e.evaluate(board) for e in (classical, nnue)]
             errors.append([abs(target - v) for v in scores])
-        print(len(errors), "positions, classical and NNUE mean absolute error", np.mean(errors, axis=0))
+            if split and abs(target) <= 200:
+                close.append(errors[-1])
+            if split and chess.popcount(board.occupied) <= 14:
+                sparse.append(errors[-1])
+        for name, group in (("overall", errors), ("close", close), ("sparse", sparse)):
+            if group:
+                print(name, len(group), "classical and NNUE MAE", np.mean(group, axis=0))
 
     def validation():
         for row in valid.tolist():
@@ -45,7 +52,7 @@ def check(args):
                 raise ValueError("Baseline mismatch")
             yield b, row[32]
 
-    measure(validation())
+    measure(validation(), split=True)
     if args.holdout:
         def independent():
             for line in args.holdout.read_text().splitlines():

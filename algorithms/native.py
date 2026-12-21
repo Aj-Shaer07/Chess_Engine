@@ -23,7 +23,10 @@ MODEL = MODELS.get(os.getenv("EVERGREEN_NNUE"), MODELS["1"])
 
 def load_network(path):
     data = Path(path).read_bytes()
-    if len(data) != 12 + 2 * (771 * 64 + 1) or data[:8] != b"EGNNUE01":
+    size = 12 + 2 * (771 * 64 + 1)
+    sizes = {b"EGNNUE01": size, b"EGNNUE03": size + 2,
+             b"EGNNUE04": size + 2 + 2 * (16 * 98 + 1)}
+    if len(data) != sizes.get(data[:8]):
         raise ValueError("Unexpected Evergreen NNUE format or size")
     body = data[12:]
     if zlib.crc32(body) != struct.unpack_from("<I", data, 8)[0]:

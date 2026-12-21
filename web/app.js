@@ -55,9 +55,10 @@ const prefs=read("settings",{sound:true,labels:true,hints:true,theme:"forest"});
 const defaultBot=document.documentElement.dataset.defaultBot;
 const bots={
   "nnue-v2":{name:"NNUE v2",icon:"bot",detail:"Neural evaluation"},
+  "nnue-v3":{name:"NNUE v3",icon:"bot",detail:"Position-aware network"},
   classical:{name:"Classical",icon:"castle",detail:"Handcrafted evaluation"}
 };
-const opponents=defaultBot==="classical"?["classical"]:["nnue-v2","classical"];
+const opponents=document.documentElement.dataset.bots?.split(" ") || [defaultBot];
 function restoreBot(g){
   if(!opponents.includes(g.bot)) g.bot=g.positions.length?"classical":defaultBot;
   return g;
@@ -610,8 +611,9 @@ $("botMatch").onclick=()=>{
   const entries=opponents.map(bot=>previous.find(e=>e.bot===bot) ||
     {bot,depth:game.depth,seconds:0,increment:0});
   modal("Bot vs bot",`
-    <label>White<select id="whiteBot">${entries.map(({bot})=>
-      `<option value="${bot}">${bots[bot].name}</option>`).join("")}</select></label>
+    <div class="matchSettings">${["White","Black"].map(side=>`
+      <label>${side}<select id="${side.toLowerCase()}Bot">${entries.map(({bot})=>
+        `<option value="${bot}">${bots[bot].name}</option>`).join("")}</select></label>`).join("")}</div>
     ${entries.map(({bot,depth})=>`
       <fieldset class="matchEntry">
         <legend><span class="avatar ${bot}">${icon(bots[bot].icon)}</span>${bots[bot].name}
@@ -625,12 +627,25 @@ $("botMatch").onclick=()=>{
       </fieldset>`).join("")}
     <div class="timeNote">Both bots search at full depth. A bot can lose on time.</div>
     <button class="primary" id="startMatch">Start match</button>`);
-  const white=$("whiteBot");
+  const white=$("whiteBot"), black=$("blackBot");
   white.value=game.match?.w.bot || defaultBot;
-  white.onchange=()=>{
-    for(const {bot} of entries) $(bot+"Color").textContent=white.value===bot?"White":"Black";
-  };
-  white.onchange();
+  black.value=game.match?.b.bot || "classical";
+  function showPair(){
+    for(const {bot} of entries){
+      const badge=$(bot+"Color");
+      badge.closest("fieldset").hidden=bot!==white.value && bot!==black.value;
+      badge.textContent=white.value===bot?"White":"Black";
+    }
+  }
+  for(const [picker,other] of [[white,black],[black,white]]){
+    picker.onchange=()=>{
+      if(picker.value===other.value) other.value=picker.dataset.previous;
+      showPair();
+      for(const el of [picker,other]) el.dataset.previous=el.value;
+    };
+    picker.dataset.previous=picker.value;
+  }
+  showPair();
   for(const {bot,seconds,increment} of entries){
     const select=$(bot+"Time");
     const preset=controls.findIndex(([,s,i])=>s===seconds && i===increment);
@@ -644,6 +659,7 @@ $("botMatch").onclick=()=>{
   $("startMatch").onclick=()=>{
     const sides={};
     for(const {bot} of entries){
+      if(bot!==white.value && bot!==black.value) continue;
       const [,seconds,increment]=controls[$(bot+"Time").selectedIndex];
       const time=seconds===undefined?readCustom(bot):{seconds,increment};
       if(!time) return;

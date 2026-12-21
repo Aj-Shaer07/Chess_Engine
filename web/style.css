@@ -172,6 +172,10 @@ aside{height:475px}.scene{aspect-ratio:auto;height:94px;background-position:50% 
 #opponent:hover{color:var(--accent)}
 .avatar.classical,.botPicker input:checked+.classical{color:#a4debd;background:#253d32;border-color:#88caab}
 .botPicker span{display:grid;justify-items:center;gap:5px}
+.avatar.nnue-v3,.botPicker input:checked+.nnue-v3{color:#b7ccff;background:#233551;border-color:#98baff}
+.botPicker .timeGrid:has(label:nth-child(3)) label{grid-column:span 2}
+.botPicker .timeGrid:has(label:nth-child(3)) small{display:none}
+.matchSettings:has(#whiteBot){grid-template-columns:1fr 1fr}
 .botPicker small{color:#c3cec6;font-size:12px;font-weight:400}
 .saved span{text-align:left;line-height:1.5}
 @media(max-width:380px){

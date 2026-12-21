@@ -11,6 +11,15 @@ from api import EngineMoveRequest, PositionRequest, engine_move, position
 
 
 class OpponentTests(unittest.TestCase):
+    @unittest.skipUnless(native.engine and hasattr(native._evergreen, "context_batch"), "Requires v3")
+    def test_v3_opponent(self):
+        from api import homepage
+        self.assertIn('data-bots="nnue-v2 nnue-v3 classical"', homepage())
+        fen = "8/R1K3p1/8/P6k/5P2/8/r7/8 b - - 2 55"
+        reply = asyncio.run(engine_move(EngineMoveRequest(bot="nnue-v3", fen=fen, depth=8)))
+        self.assertEqual(reply.bot, "nnue-v3")
+        self.assertIn(chess.Board(fen).parse_san(reply.san), chess.Board(fen).legal_moves)
+
     def test_unknown_bot(self):
         with self.assertRaises(ValidationError):
             EngineMoveRequest(bot="random")

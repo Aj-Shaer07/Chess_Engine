@@ -123,6 +123,39 @@ struct Engine {
     }
 };
 PYBIND11_MODULE(_evergreen, m) {
+    // Offline training batches: packed side-relative piece codes -> context
+    // inputs followed by the quantized v3c prediction (little endian int16).
+    m.def("context_batch", [](py::bytes records, py::bytes model) {
+        std::string data = records;
+        if (data.size() % 64)
+            throw py::value_error("Invalid input size");
+        Network net(model.cast<std::string>());
+        std::string out;
+        out.reserve(data.size() / 64 * 194);
+        auto append = [&](int v) {
+            out.push_back(char(uint16_t(v) & 255));
+            out.push_back(char(uint16_t(v) >> 8));
+        };
+        for (size_t start = 0; start < data.size(); start += 64) {
+            Board b;
+            for (int j = 0; j < 64; j += 2) {
+                int code = uint8_t(data[start+j]) + 256 * uint8_t(data[start+j+1]);
+                if (code == 768)
+                    break;
+                if (code > 768 || (b.all() & bit(code % 64)))
+                    throw py::value_error("Invalid piece code");
+                b.side[code < 384] |= bit(code % 64);
+                b.p[code / 64 % 6 + 1] |= bit(code % 64);
+            }
+            if (count(b.p[King] & b.side[0]) != 1 || count(b.p[King] & b.side[1]) != 1 ||
+                (b.p[Pawn] & (rank(0) | rank(56))))
+                throw py::value_error("Invalid board");
+            for (auto v : context(b))
+                append(v);
+            append(net.correction(net.refresh(b), b));
+        }
+        return py::bytes(out);
+    });
     py::class_<Engine>(m, "Engine", py::module_local())
         .def(py::init<py::object, bool, py::object, bool>(), py::arg("module"), py::arg("improved") = true,
              py::arg("network") = py::none(), py::arg("verify") = false)

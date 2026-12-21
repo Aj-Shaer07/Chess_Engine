@@ -29,11 +29,13 @@ app.add_middleware(
 # algorithms.transposition uses a global _table dict, so serialize searches
 _search_lock = threading.Lock()
 
-Bot = Literal["nnue-v2", "classical"]
+Bot = Literal["nnue-v2", "nnue-v3", "classical"]
 # The CLI's evaluator override must never change a named web opponent.
 _bots = {"classical": native.new_engine() if native.nnue_enabled else native.engine}
 if native.engine:
     _bots["nnue-v2"] = native.new_engine(network=native.MODELS["2"])
+    if hasattr(native._evergreen, "context_batch"):
+        _bots["nnue-v3"] = native.new_engine(network=native.MODEL_DIR / "evergreen-v3d.nnue")
 DEFAULT_BOT: Bot = "nnue-v2" if "nnue-v2" in _bots else "classical"
 
 
@@ -246,7 +248,9 @@ WEB = Path(__file__).parent / "web"
 @app.get("/index.html", response_class=HTMLResponse, include_in_schema=False)
 def homepage():
     html = (WEB / "index.html").read_text(encoding="utf-8")
-    return html.replace('data-default-bot="nnue-v2"', f'data-default-bot="{DEFAULT_BOT}"')
+    available = " ".join(bot for bot in ("nnue-v2", "nnue-v3", "classical") if bot in _bots)
+    return html.replace('data-default-bot="nnue-v2"',
+                        f'data-default-bot="{DEFAULT_BOT}" data-bots="{available}"')
 
 
 # Keep API and documentation routes ahead of the web client.
