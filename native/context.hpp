@@ -5,6 +5,11 @@ namespace evergreen {
 // Non-incremental inputs for the small residual head on top of v3c.
 // Values are counts from the mover's perspective, then the opponent's.
 using Context = std::array<int16_t, 96>;
+// GCC's generic x86-64 target otherwise emits a library call for each
+// bit count. Keep a baseline version for CPUs without POPCNT.
+#if defined(__GNUC__) && !defined(__clang__) && defined(__x86_64__) && defined(__linux__)
+__attribute__((target_clones("popcnt", "default")))
+#endif
 inline Context context(const Board &b) {
     struct Control {
         Bits once = 0, twice = 0, pawns = 0, minor = 0, rooks = 0;

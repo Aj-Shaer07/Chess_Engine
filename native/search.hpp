@@ -73,6 +73,8 @@ struct Search {
     bool neuralSearch = false;
     std::vector<Network::Accumulator> accumulators;
 
+    PawnCache pawnCache;
+
     void descend(const Board &parent, const Board &child, int ply) {
         if (!net)
             return;
@@ -149,6 +151,24 @@ struct Search {
     void order(const Board &b, Moves &moves, int ply = -1) {
         if (moves.size() < 2)
             return;
+        // Most lists are short and contain many ties. Keep equal scores
+        // in generation order, with no heap allocation on the common path.
+        if (moves.size() <= 64) {
+            int scores[64];
+            for (size_t i = 0; i < moves.size(); ++i) {
+                Move m = moves[i];
+                int score = priority(b, m, ply);
+                size_t j = i;
+                while (j && scores[j - 1] < score) {
+                    moves[j] = moves[j - 1];
+                    scores[j] = scores[j - 1];
+                    --j;
+                }
+                moves[j] = m;
+                scores[j] = score;
+            }
+            return;
+        }
         std::vector<std::pair<int, Move>> scores;
         scores.reserve(moves.size());
         for (Move m : moves)
@@ -205,9 +225,9 @@ struct Search {
         if (draw(b, ply))
             return 0;
         if (!check) {
-            if (b.moves(false, true).empty())
+            if (!b.hasMoveOutsideCheck())
                 return 0;
-            int stand = evaluate(b, w);
+            int stand = evaluate(b, w, &pawnCache);
             if (net)
                 stand += net->correction(accumulators[ply], b);
             stand *= b.turn ? 1 : -1;
@@ -274,20 +294,24 @@ struct Search {
                 return {beta, {}};
             }
         }
-        auto moves = b.moves();
-        if (moves.empty())
-            return {check ? -Mate + ply : 0, {}};
+        Moves moves;
         int original = alpha;
         Result best{-Infinity, {}};
         // Python orders siblings only after searching the hash move. History
         // can change in that subtree, so sorting everything up front diverges.
-        if (hash)
-            moves.erase(std::remove(moves.begin(), moves.end(), hash), moves.end());
         int index = 0;
         for (;; ++index) {
             bool firstHash = hash && index == 0;
-            if (index == int(bool(hash)))
+            if (index == int(bool(hash))) {
+                // A full-key hit supplies a legal move. A cutoff on that
+                // move avoids generating and scoring the siblings entirely.
+                moves = b.moves();
+                if (moves.empty())
+                    return {check ? -Mate + ply : 0, {}};
+                if (hash)
+                    moves.erase(std::remove(moves.begin(), moves.end(), hash), moves.end());
                 order(b, moves, ply);
+            }
             if (!firstHash && size_t(index - int(bool(hash))) >= moves.size())
                 break;
             Move m = firstHash ? hash : moves[index - int(bool(hash))];

@@ -42,6 +42,25 @@ class NativeTests(unittest.TestCase):
         for board in positions(2000):
             self.compare(board)
 
+    def test_king_safety_shortcuts(self):
+        # Check the exceptional paths as well as legal pawn pushes along
+        # the king's file. Depth two exercises stalemate checks in quiet().
+        for fen in [
+            "7k/8/8/8/8/8/3N4/2K5 w - - 0 1",
+            "4r2k/8/8/8/8/8/4P3/4K3 w - - 0 1",
+            "7k/8/8/8/8/2b5/3P4/4K3 w - - 0 1",
+            "4r2k/8/8/8/8/8/4N3/4K3 w - - 0 1",
+            "4k3/8/8/r4pPK/8/8/8/8 w - f6 0 2",
+            "7k/5K2/8/6Q1/8/8/8/8 w - - 0 1",
+        ]:
+            board = chess.Board(fen)
+            for position in (board, board.mirror()):
+                self.assertTrue(position.is_valid())
+                self.compare(position)
+                transposition.clear()
+                self.engine.clear()
+                compare_search(position, 2, self.engine)
+
     def test_special_moves_and_endings(self):
         for fen in [
             "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1",

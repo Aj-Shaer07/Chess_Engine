@@ -98,10 +98,33 @@ inline int bishop_scale(const Board &b, const Pawns &strong, bool c) {
     return min(scale, 100);
 }
 
-inline int evaluate(const Board &b, const Weights &w) {
+// A search has one immutable set of weights. Only pawn placements
+// influence pawn_score; king activity and blockades are scored below.
+struct PawnCache {
+    struct Slot {
+        Bits white = 0, black = 0;
+        std::array<Pawns, 2> scores{};
+    };
+    std::vector<Slot> slots = std::vector<Slot>(1024);
+    const std::array<Pawns, 2> &lookup(const Weights &w, Bits white, Bits black) {
+        Bits hash = (white * 0x9e3779b97f4a7c15ULL) ^ (black * 0xbf58476d1ce4e5b9ULL);
+        auto &slot = slots[hash >> 54];
+        if (slot.white != white || slot.black != black)
+            slot = {white, black, {pawn_score(w, false, black, white), pawn_score(w, true, white, black)}};
+        return slot.scores;
+    }
+};
+
+#if defined(__GNUC__) && !defined(__clang__) && defined(__x86_64__) && defined(__linux__)
+__attribute__((target_clones("popcnt", "default")))
+#endif
+inline int evaluate(const Board &b, const Weights &w, PawnCache *cache = nullptr) {
     auto &p = b.p;
     Bits white = b.side[1] & p[Pawn], black = b.side[0] & p[Pawn];
-    Pawns structure[] = {pawn_score(w, false, black, white), pawn_score(w, true, white, black)};
+    std::array<Pawns, 2> uncached;
+    if (!cache)
+        uncached = {pawn_score(w, false, black, white), pawn_score(w, true, white, black)};
+    const auto &structure = cache ? cache->lookup(w, white, black) : uncached;
     int phase = min(24, count(p[Knight] | p[Bishop]) + 2 * count(p[Rook]) + 4 * count(p[Queen]));
     bool opposite = !p[Knight] && count(p[Bishop]) == 2 && (p[Bishop] & light) &&
                     (p[Bishop] & ~light) && (p[Bishop] & b.side[0]) && (p[Bishop] & b.side[1]);

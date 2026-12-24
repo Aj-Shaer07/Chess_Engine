@@ -32,7 +32,7 @@ inline Bits front(int s, bool white) {
     return white ? ~(below | rank(s)) : below;
 }
 struct Geometry {
-    Bits knight[64]{}, king[64]{}, pawn[2][64]{}, rays[8][64]{};
+    Bits knight[64]{}, king[64]{}, pawn[2][64]{}, rays[8][64]{}, aligned[64]{};
     Geometry() {
         for (int i = 0; i < 64; i++) {
             for (int j = 0; j < 64; j++) {
@@ -48,6 +48,7 @@ struct Geometry {
             for (int delta : {1, 8, -1, -8, 7, 9, -7, -9}) {
                 for (int j = i + delta; j >= 0 && j < 64 && distance(j, j - delta) == 1; j += delta)
                     rays[d][i] |= bit(j);
+                aligned[i] |= rays[d][i];
                 ++d;
             }
         }
@@ -171,11 +172,28 @@ struct Board {
     }
     // Match python-chess traversal, including king-first evasions. Stable
     // ordering matters because late-move reductions depend on the index.
+    // Caller has ruled out check. A knight off all king rays cannot
+    // be pinned. A pawn on the king's file can also advance safely.
+    bool hasMoveOutsideCheck() const {
+        int k = king(turn);
+        Bits free = side[turn] & ~geo.aligned[k];
+        Bits push = (free | (side[turn] & file(k))) & p[Pawn];
+        if ((turn ? push << 8 : push >> 8) & ~all())
+            return true;
+        for (Bits knights = free & p[Knight]; knights;)
+            if (geo.knight[take(knights)] & ~side[turn])
+                return true;
+        return !moves(false, true).empty();
+    }
     Moves moves(bool tactical = false, bool first = false) const {
         Moves list;
         list.reserve(first ? 1 : tactical ? 8 : 40);
+        bool checked = check();
+        // Outside check only a king move, a vacated king ray, or an
+        // en passant capture can expose our king to a new attack.
+        Bits sensitive = checked ? ~Bits(0) : geo.aligned[king(turn)] | p[King];
         auto add = [&](int a, int b, bool promote = false) {
-            if (!legal({a, b}))
+            if (((bit(a) & sensitive) || b == ep) && !legal({a, b}))
                 return false;
             if (promote) {
                 for (int t = Queen; t >= Knight; t--)
@@ -185,7 +203,6 @@ struct Board {
             return first;
         };
         Bits us = side[turn], them = side[!turn], pawns = us & p[Pawn];
-        bool checked = check();
         auto pieces = [&](Bits src) {
             while (src) {
                 int a = take(src);
